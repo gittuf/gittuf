@@ -183,6 +183,12 @@ func (r *Repository) IsBare() bool {
 	return !strings.HasSuffix(r.gitDirPath, ".git")
 }
 
+// GetGitPath resolves a Git path (e.g. "hooks/pre-push") using
+// `git rev-parse --git-path`.
+func (r *Repository) GetGitPath(path string) (string, error) {
+	return r.executor("rev-parse", "--git-path", path).executeString()
+}
+
 // LoadRepository returns a Repository instance using the current working
 // directory. It also inspects the PATH to ensure Git is installed.
 func LoadRepository(repositoryPath string) (*Repository, error) {
