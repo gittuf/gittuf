@@ -55,6 +55,7 @@ var (
 	ErrNotAncestor                   = errors.New("cannot apply changes since policy is not an ancestor of the policy staging")
 	ErrControllerMetadataNotFound    = errors.New("requested controller repository metadata not found")
 	ErrControllerMetadataNotVerified = errors.New("unable to verify controller repository metadata")
+	ErrRootMetadataNotFound          = errors.New("policy state has no root metadata")
 )
 
 // State contains the full set of metadata and root keys present in a policy
@@ -221,8 +222,10 @@ func (s *StateMetadata) WriteTree(repo gitstore.Storer) (githash.Hash, error) {
 
 // LoadState returns the State of the repository's policy corresponding to the
 // entry. It verifies the root of trust for the state from the initial policy
-// entry in the RSL. If no policy states are found and the entry is for the
-// policy-staging ref, that entry is returned with no verification.
+// entry in the RSL. If no applied policy precedes the entry, the entry must be
+// for the policy-staging ref. Staged metadata may not meet its thresholds yet,
+// since signers add their signatures there before the policy is applied, so
+// that entry is returned with no verification.
 func LoadState(ctx context.Context, repo gitstore.Storer, requestedEntry rsl.ReferenceUpdaterEntry, opts ...policyopts.LoadStateOption) (*State, error) {
 	// Regardless of whether we've been asked for policy ref or staging ref,
 	// we want to examine and verify consecutive policy states that appear
@@ -1163,6 +1166,13 @@ func (s *State) HasRuleName(name string) bool {
 // This includes things like loading the set of rule names present in the state,
 // checking if it has file rules, etc.
 func (s *State) preprocess() error {
+	// A policy tree can be missing root.json entirely, which leaves the
+	// envelope nil. Callers reach this with candidate trees they have not
+	// authenticated, so it is rejected here.
+	if s.Metadata == nil || s.Metadata.RootEnvelope == nil {
+		return ErrRootMetadataNotFound
+	}
+
 	rootMetadata, err := s.GetRootMetadata(false)
 	if err != nil {
 		return err
