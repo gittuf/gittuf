@@ -3915,6 +3915,11 @@ func TestVerifyEntry(t *testing.T) {
 }
 
 func TestVerifyTagEntry(t *testing.T) {
+	// Isolate from the developer's global and system git config. go-git
+	// auto-signs unsigned tags when tag.gpgSign is set there.
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
+
 	t.Run("no tag specific policy", func(t *testing.T) {
 		repo, policy := createTestRepository(t, createTestStateWithPolicy)
 		refName := "refs/heads/main"
@@ -4091,6 +4096,288 @@ func TestVerifyTagEntry(t *testing.T) {
 		entry.ID = entryID
 
 		err = verifyTagEntry(testCtx, repo, policy, currentAttestations, entry)
+		assert.ErrorIs(t, err, ErrVerificationFailed)
+	})
+
+	t.Run("with tag specific policy, unsigned annotated tag", func(t *testing.T) {
+		repo, policy := createTestRepository(t, createTestStateWithTagPolicy)
+		refName := "refs/heads/main"
+
+		commitIDs := common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 3, gpgKeyBytes)
+		entry := rsl.NewReferenceEntry(refName, commitIDs[len(commitIDs)-1])
+		entryID := common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
+		entry.ID = entryID
+
+		tagName := "v1"
+		tagID := common.CreateTestUnsignedTag(t, repo, tagName, commitIDs[len(commitIDs)-1])
+
+		entry = rsl.NewReferenceEntry(gitinterface.TagReferenceName(tagName), tagID)
+		entryID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
+		entry.ID = entryID
+
+		err := verifyTagEntry(testCtx, repo, policy, nil, entry)
+		assert.Nil(t, err)
+	})
+
+	t.Run("with tag specific policy, lightweight tag", func(t *testing.T) {
+		repo, policy := createTestRepository(t, createTestStateWithTagPolicy)
+		refName := "refs/heads/main"
+
+		commitIDs := common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 3, gpgKeyBytes)
+		entry := rsl.NewReferenceEntry(refName, commitIDs[len(commitIDs)-1])
+		entryID := common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
+		entry.ID = entryID
+
+		tagRefName := gitinterface.TagReferenceName("v1")
+		if err := repo.SetReference(tagRefName, commitIDs[len(commitIDs)-1]); err != nil {
+			t.Fatal(err)
+		}
+
+		entry = rsl.NewReferenceEntry(tagRefName, commitIDs[len(commitIDs)-1])
+		entryID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
+		entry.ID = entryID
+
+		err := verifyTagEntry(testCtx, repo, policy, nil, entry)
+		assert.Nil(t, err)
+	})
+
+	t.Run("with tag specific policy, tag signed by key not in policy", func(t *testing.T) {
+		repo, policy := createTestRepository(t, createTestStateWithTagPolicy)
+		refName := "refs/heads/main"
+
+		commitIDs := common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 3, gpgKeyBytes)
+		entry := rsl.NewReferenceEntry(refName, commitIDs[len(commitIDs)-1])
+		entryID := common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
+		entry.ID = entryID
+
+		tagName := "v1"
+		tagID := common.CreateTestSignedTag(t, repo, tagName, commitIDs[len(commitIDs)-1], gpgUnauthorizedKeyBytes)
+
+		entry = rsl.NewReferenceEntry(gitinterface.TagReferenceName(tagName), tagID)
+		entryID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
+		entry.ID = entryID
+
+		err := verifyTagEntry(testCtx, repo, policy, nil, entry)
+		assert.Nil(t, err)
+	})
+
+	t.Run("with tag specific policy, unsigned tag, unauthorized", func(t *testing.T) {
+		repo, policy := createTestRepository(t, createTestStateWithTagPolicy)
+		refName := "refs/heads/main"
+
+		commitIDs := common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 3, gpgKeyBytes)
+		entry := rsl.NewReferenceEntry(refName, commitIDs[len(commitIDs)-1])
+		entryID := common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
+		entry.ID = entryID
+
+		tagName := "v1"
+		tagID := common.CreateTestUnsignedTag(t, repo, tagName, commitIDs[len(commitIDs)-1])
+
+		entry = rsl.NewReferenceEntry(gitinterface.TagReferenceName(tagName), tagID)
+		entryID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgUnauthorizedKeyBytes)
+		entry.ID = entryID
+
+		err := verifyTagEntry(testCtx, repo, policy, nil, entry)
+		assert.ErrorIs(t, err, ErrVerificationFailed)
+	})
+
+	t.Run("with threshold tag specific policy, tag signed by key not in policy", func(t *testing.T) {
+		repo, policy := createTestRepository(t, createTestStateWithThresholdTagPolicy)
+		refName := "refs/heads/main"
+
+		commitIDs := common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 3, gpgKeyBytes)
+		entry := rsl.NewReferenceEntry(refName, commitIDs[len(commitIDs)-1])
+		entryID := common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
+		entry.ID = entryID
+
+		tagName := "v1"
+		tagRefName := "refs/tags/v1"
+
+		authorization, err := attestations.NewReferenceAuthorizationForTag(tagRefName, gitinterface.ZeroHash.String(), entry.TargetID.String())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		signer := setupSSHKeysForSigning(t, targets1KeyBytes, targets1PubKeyBytes)
+
+		env, err := dsse.CreateEnvelope(authorization)
+		if err != nil {
+			t.Fatal(err)
+		}
+		env, err = dsse.SignEnvelope(testCtx, env, signer)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		currentAttestations, err := attestations.LoadCurrentAttestations(repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if err := currentAttestations.SetReferenceAuthorization(repo, env, tagRefName, gitinterface.ZeroHash.String(), entry.TargetID.String()); err != nil {
+			t.Fatal(err)
+		}
+		if err := currentAttestations.Commit(repo, "Add authorization", true, false); err != nil {
+			t.Fatal(err)
+		}
+
+		currentAttestations, err = attestations.LoadCurrentAttestations(repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		tagID := common.CreateTestSignedTag(t, repo, tagName, commitIDs[len(commitIDs)-1], gpgUnauthorizedKeyBytes)
+
+		entry = rsl.NewReferenceEntry(gitinterface.TagReferenceName(tagName), tagID)
+		entryID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
+		entry.ID = entryID
+
+		err = verifyTagEntry(testCtx, repo, policy, currentAttestations, entry)
+		assert.Nil(t, err)
+	})
+
+	t.Run("with tag specific policy, lightweight tag, unsigned commit", func(t *testing.T) {
+		repo, policy := createTestRepository(t, createTestStateWithTagPolicy)
+
+		treeID, err := repo.EmptyTree()
+		if err != nil {
+			t.Fatal(err)
+		}
+		commitID, err := repo.Commit(treeID, "refs/heads/main", "Unsigned commit\n", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		tagRefName := gitinterface.TagReferenceName("v1")
+		if err := repo.SetReference(tagRefName, commitID); err != nil {
+			t.Fatal(err)
+		}
+
+		entry := rsl.NewReferenceEntry(tagRefName, commitID)
+		entry.ID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
+
+		err = verifyTagEntry(testCtx, repo, policy, nil, entry)
+		assert.Nil(t, err)
+	})
+
+	t.Run("with tag specific policy, lightweight tag, commit signed by key not in policy", func(t *testing.T) {
+		repo, policy := createTestRepository(t, createTestStateWithTagPolicy)
+
+		commitIDs := common.AddNTestCommitsToSpecifiedRef(t, repo, "refs/heads/main", 1, gpgUnauthorizedKeyBytes)
+
+		tagRefName := gitinterface.TagReferenceName("v1")
+		if err := repo.SetReference(tagRefName, commitIDs[0]); err != nil {
+			t.Fatal(err)
+		}
+
+		entry := rsl.NewReferenceEntry(tagRefName, commitIDs[0])
+		entry.ID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
+
+		err := verifyTagEntry(testCtx, repo, policy, nil, entry)
+		assert.Nil(t, err)
+	})
+
+	t.Run("with tag specific policy, file rules are not evaluated for tags", func(t *testing.T) {
+		repo, policy := createTestRepository(t, createTestStateWithTagPolicy)
+
+		branchRefName := "refs/heads/feature"
+		commitIDs := common.AddNTestCommitsToSpecifiedRef(t, repo, branchRefName, 1, gpgUnauthorizedKeyBytes)
+
+		branchEntry := rsl.NewReferenceEntry(branchRefName, commitIDs[0])
+		branchEntry.ID = common.CreateTestRSLReferenceEntryCommit(t, repo, branchEntry, gpgKeyBytes)
+
+		err := verifyEntry(testCtx, repo, policy, nil, branchEntry)
+		require.ErrorContains(t, err, "verifying file namespace policies failed")
+
+		tagRefName := gitinterface.TagReferenceName("v1")
+		require.NoError(t, repo.SetReference(tagRefName, commitIDs[0]))
+
+		tagEntry := rsl.NewReferenceEntry(tagRefName, commitIDs[0])
+		tagEntry.ID = common.CreateTestRSLReferenceEntryCommit(t, repo, tagEntry, gpgKeyBytes)
+
+		err = verifyEntry(testCtx, repo, policy, nil, tagEntry)
+		assert.NoError(t, err)
+	})
+
+	t.Run("with tag specific policy, tag reference set to unexpected target", func(t *testing.T) {
+		repo, policy := createTestRepository(t, createTestStateWithTagPolicy)
+
+		commitIDs := common.AddNTestCommitsToSpecifiedRef(t, repo, "refs/heads/main", 1, gpgKeyBytes)
+		otherTagID := common.CreateTestSignedTag(t, repo, "other", commitIDs[0], gpgKeyBytes)
+		common.CreateTestSignedTag(t, repo, "v1", commitIDs[0], gpgKeyBytes)
+
+		entry := rsl.NewReferenceEntry(gitinterface.TagReferenceName("v1"), otherTagID)
+		entry.ID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
+
+		err := verifyTagEntry(testCtx, repo, policy, nil, entry)
+		assert.ErrorContains(t, err, "tag reference set to unexpected target")
+	})
+
+	t.Run("with threshold tag specific policy, RSL entry and authorization by the same principal", func(t *testing.T) {
+		repo, policy := createTestRepository(t, createTestStateWithThresholdTagPolicy)
+
+		commitIDs := common.AddNTestCommitsToSpecifiedRef(t, repo, "refs/heads/main", 1, gpgKeyBytes)
+		tagRefName := gitinterface.TagReferenceName("v1")
+		currentAttestations := addTestTagAuthorization(t, repo, setupSSHKeysForSigning(t, targets1KeyBytes, targets1PubKeyBytes), tagRefName, repo.ZeroHash(), commitIDs[0])
+		tagID := common.CreateTestSignedTag(t, repo, "v1", commitIDs[0], gpgKeyBytes)
+
+		entry := rsl.NewReferenceEntry(tagRefName, tagID)
+		entry.ID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, targets1KeyBytes)
+
+		err := verifyTagEntry(testCtx, repo, policy, currentAttestations, entry)
+		assert.ErrorIs(t, err, ErrVerificationFailed)
+	})
+
+	t.Run("with threshold tag specific policy, authorization for the tag object instead of its target", func(t *testing.T) {
+		repo, policy := createTestRepository(t, createTestStateWithThresholdTagPolicy)
+
+		commitIDs := common.AddNTestCommitsToSpecifiedRef(t, repo, "refs/heads/main", 1, gpgKeyBytes)
+		tagRefName := gitinterface.TagReferenceName("v1")
+		tagID := common.CreateTestSignedTag(t, repo, "v1", commitIDs[0], gpgKeyBytes)
+		currentAttestations := addTestTagAuthorization(t, repo, setupSSHKeysForSigning(t, targets1KeyBytes, targets1PubKeyBytes), tagRefName, repo.ZeroHash(), tagID)
+
+		entry := rsl.NewReferenceEntry(tagRefName, tagID)
+		entry.ID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
+
+		err := verifyTagEntry(testCtx, repo, policy, currentAttestations, entry)
+		assert.ErrorIs(t, err, ErrVerificationFailed)
+	})
+
+	t.Run("with threshold tag specific policy, authorization for an inner tag instead of the peeled target", func(t *testing.T) {
+		repo, policy := createTestRepository(t, createTestStateWithThresholdTagPolicy)
+
+		commitIDs := common.AddNTestCommitsToSpecifiedRef(t, repo, "refs/heads/main", 1, gpgKeyBytes)
+		tagRefName := gitinterface.TagReferenceName("v1")
+		innerTagID := common.CreateTestSignedTag(t, repo, "inner", commitIDs[0], gpgKeyBytes)
+		tagID := common.CreateTestSignedTag(t, repo, "v1", innerTagID, gpgKeyBytes)
+		currentAttestations := addTestTagAuthorization(t, repo, setupSSHKeysForSigning(t, targets1KeyBytes, targets1PubKeyBytes), tagRefName, repo.ZeroHash(), innerTagID)
+
+		entry := rsl.NewReferenceEntry(tagRefName, tagID)
+		entry.ID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
+
+		err := verifyTagEntry(testCtx, repo, policy, currentAttestations, entry)
+		assert.ErrorIs(t, err, ErrVerificationFailed)
+	})
+
+	t.Run("with threshold tag specific policy, second entry for tag needs full threshold", func(t *testing.T) {
+		repo, policy := createTestRepository(t, createTestStateWithThresholdTagPolicy)
+
+		commitIDs := common.AddNTestCommitsToSpecifiedRef(t, repo, "refs/heads/main", 2, gpgKeyBytes)
+		currentAttestations := addTestTagAuthorization(t, repo, setupSSHKeysForSigning(t, targets1KeyBytes, targets1PubKeyBytes), gitinterface.TagReferenceName("v1"), repo.ZeroHash(), commitIDs[0])
+		tagID := common.CreateTestSignedTag(t, repo, "v1", commitIDs[0], targets1KeyBytes)
+
+		entry := rsl.NewReferenceEntry(gitinterface.TagReferenceName("v1"), tagID)
+		entry.ID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
+
+		err := verifyTagEntry(testCtx, repo, policy, currentAttestations, entry)
+		require.Nil(t, err)
+
+		tagID = common.CreateTestSignedTag(t, repo, "v1", commitIDs[1], gpgKeyBytes)
+
+		entry = rsl.NewReferenceEntry(gitinterface.TagReferenceName("v1"), tagID)
+		entry.ID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
+
+		err = verifyTagEntry(testCtx, repo, policy, nil, entry)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
 	})
 }
