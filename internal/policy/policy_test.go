@@ -464,6 +464,41 @@ func TestLoadState(t *testing.T) {
 		_, err = LoadState(t.Context(), repo, entry.(*rsl.ReferenceEntry), policyopts.WithInitialRootPrincipals(initialRootPrincipals))
 		require.ErrorIs(t, err, ErrVerifierConditionsUnmet)
 	})
+
+	// Staged metadata may not meet its thresholds while signers add their
+	// signatures, so a staged entry with no applied policy to verify it
+	// against loads as is.
+	t.Run("unsigned staged state without applied policy", func(t *testing.T) {
+		repo := gitinterface.CreateTestGitRepository(t, t.TempDir(), false)
+		state := createTestStateWithOnlyRoot(t)
+		state.Metadata.RootEnvelope.Signatures = nil
+		require.NoError(t, state.Commit(repo, "Unsigned staged state", true, false))
+
+		entry, err := rsl.GetLatestEntry(repo)
+		require.NoError(t, err)
+
+		_, err = LoadState(t.Context(), repo, entry.(*rsl.ReferenceEntry))
+		require.NoError(t, err)
+	})
+
+	t.Run("unsigned staged state before first applied policy", func(t *testing.T) {
+		repo := gitinterface.CreateTestGitRepository(t, t.TempDir(), false)
+		unsigned := createTestStateWithOnlyRoot(t)
+		unsigned.Metadata.RootEnvelope.Signatures = nil
+		require.NoError(t, unsigned.Commit(repo, "Unsigned staged state", true, false))
+
+		stagedEntry, err := rsl.GetLatestEntry(repo)
+		require.NoError(t, err)
+
+		require.NoError(t, createTestStateWithOnlyRoot(t).Commit(repo, "Signed staged state", true, false))
+		stagingTip, err := repo.GetReference(PolicyStagingRef)
+		require.NoError(t, err)
+		require.NoError(t, repo.SetReference(PolicyRef, stagingTip))
+		require.NoError(t, rsl.NewReferenceEntry(PolicyRef, stagingTip).Commit(repo, false))
+
+		_, err = LoadState(t.Context(), repo, stagedEntry.(*rsl.ReferenceEntry))
+		require.NoError(t, err)
+	})
 }
 
 func TestLoadCurrentState(t *testing.T) {
@@ -1899,4 +1934,19 @@ func setupControllerAndNetworkRepositories(t *testing.T, controllerRepositoryLoc
 	require.Nil(t, err)
 
 	return controllerRepository, networkRepository, signer
+}
+
+func TestPreprocessRejectsStateWithoutRootMetadata(t *testing.T) {
+	t.Parallel()
+
+	for name, state := range map[string]*State{
+		"no metadata":      {},
+		"no root envelope": {Metadata: &StateMetadata{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.ErrorIs(t, state.preprocess(), ErrRootMetadataNotFound)
+		})
+	}
 }
