@@ -147,10 +147,7 @@ func renderFooterBox(m model) string {
 	var signerNotice string
 
 	if m.signerError != "" {
-		signerNoticeWidth := m.width - 6
-		if signerNoticeWidth < 20 {
-			signerNoticeWidth = 20
-		}
+		signerNoticeWidth := max(m.width-6, 20)
 		wrappedErr := lipgloss.NewStyle().Width(signerNoticeWidth).Render("Notice: " + m.signerError)
 		signerNotice = lipgloss.NewStyle().Foreground(lipgloss.Color(colorBlur)).Italic(true).Render(wrappedErr)
 	}
@@ -163,10 +160,7 @@ func renderFooterBox(m model) string {
 			MarginTop(1)
 
 		title := lipgloss.NewStyle().Foreground(lipgloss.Color(colorReadOnly)).Bold(true).Render("Read-only mode")
-		explainWidth := m.width - 10
-		if explainWidth < 20 {
-			explainWidth = 20
-		}
+		explainWidth := max(m.width-10, 20)
 		explain := lipgloss.NewStyle().Foreground(lipgloss.Color(colorRegularText)).Width(explainWidth).Render("You are currently in read-only mode.")
 		if m.signerError != "" {
 			explain = lipgloss.NewStyle().Foreground(lipgloss.Color(colorRegularText)).Width(explainWidth).Render(m.signerError)
@@ -200,13 +194,7 @@ func renderErrorDialog(m model) string {
 		return ""
 	}
 
-	width := m.width - 12
-	if width > 72 {
-		width = 72
-	}
-	if width < 24 {
-		width = 24
-	}
+	width := max(min(m.width-12, 72), 24)
 
 	title := lipgloss.NewStyle().
 		Foreground(lipgloss.Color(colorErrorMsg)).
@@ -245,18 +233,9 @@ func renderDiffOverlay(m model) string {
 	availableWidth := m.width - h - 4
 	availableHeight := m.height - v - 6
 
-	w := availableWidth - 6
-	if w > 74 {
-		w = 74
-	}
-	if w < 28 {
-		w = 28
-	}
+	w := max(min(availableWidth-6, 74), 28)
 
-	vh := availableHeight - 6
-	if vh < 4 {
-		vh = 4
-	}
+	vh := max(availableHeight-6, 4)
 
 	m.diffViewport.Width = w
 	m.diffViewport.Height = vh
@@ -299,10 +278,7 @@ func renderStatusBar(screenName string, readOnly bool, width int) string {
 	}
 
 	// Calculate remaining space for the gap. bar has Padding(0, 1) = 2 chars total.
-	gapWidth := width - lipgloss.Width(left) - lipgloss.Width(modeTag) - 2
-	if gapWidth < 0 {
-		gapWidth = 0
-	}
+	gapWidth := max(width-lipgloss.Width(left)-lipgloss.Width(modeTag)-2, 0)
 
 	gap := lipgloss.NewStyle().
 		Background(lipgloss.Color(colorStatusBg)).
@@ -364,10 +340,7 @@ func renderDeleteOverlay(target string) string {
 func (m model) renderScreen(title string, listContent string, overlays string) string {
 	h, v := lipgloss.NewStyle().Margin(1, 2).GetFrameSize()
 
-	boxWidth := m.width - h - 2
-	if boxWidth < 0 {
-		boxWidth = 0
-	}
+	boxWidth := max(m.width-h-2, 0)
 
 	// When diff overlay is active, suppress bottom hints so status bar stays visible.
 	effectiveOverlays := overlays
@@ -388,10 +361,7 @@ func (m model) renderScreen(title string, listContent string, overlays string) s
 		bottomHeight += strings.Count(errorMsg, "\n") + 1
 	}
 
-	boxHeight := m.height - v - 4 - bottomHeight
-	if boxHeight < 0 {
-		boxHeight = 0
-	}
+	boxHeight := max(m.height-v-4-bottomHeight, 0)
 
 	contentBody := listContent
 	if dialog := renderPopupDialog(m); dialog != "" {
@@ -474,22 +444,10 @@ func (m model) View() string {
 		screenTitle := m.currentScreenTitle()
 		statusBar := renderStatusBar(screenTitle, m.readOnly, m.width)
 		// Height available below status bar (1 row) minus margin (2 rows top+bottom)
-		overlayHeight := m.height - 3
-		if overlayHeight < 6 {
-			overlayHeight = 6
-		}
-		overlayWidth := m.width - 6
-		if overlayWidth > 76 {
-			overlayWidth = 76
-		}
-		if overlayWidth < 28 {
-			overlayWidth = 28
-		}
+		overlayHeight := max(m.height-3, 6)
+		overlayWidth := max(min(m.width-6, 76), 28)
 		// viewport fits inside the box: subtract border(2) + padding(2) + title(1) + blank(1) + hint(1) + blank(1) = 8
-		vpHeight := overlayHeight - 8
-		if vpHeight < 2 {
-			vpHeight = 2
-		}
+		vpHeight := max(overlayHeight-8, 2)
 		m.diffViewport.Width = overlayWidth - 4
 		m.diffViewport.Height = vpHeight
 

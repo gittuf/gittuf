@@ -192,7 +192,7 @@ func (r *Repository) GetCommitInfo(commitID githash.Hash) (gitstore.CommitInfo, 
 	}
 
 	var parentIDs []githash.Hash
-	for _, parent := range strings.Fields(fields[2]) {
+	for parent := range strings.FieldsSeq(fields[2]) {
 		parentID, err := githash.NewHash(parent)
 		if err != nil {
 			return gitstore.CommitInfo{}, fmt.Errorf("invalid parent commit ID '%s': %w", parent, err)
