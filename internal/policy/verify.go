@@ -893,18 +893,12 @@ func verifyEntry(ctx context.Context, repo gitstore.Storer, policy *State, attes
 }
 
 func verifyTagEntry(ctx context.Context, repo gitstore.Storer, policy *State, attestationsState *attestations.Attestations, entry *rsl.ReferenceEntry) error {
-	entryTagRef, err := repo.GetReference(entry.RefName)
-	if err != nil {
+	// The local tag reference is not compared with the entry. Only the latest
+	// entry must match it, and that is checked once verification succeeds, as
+	// for branches. Comparing every entry with the current reference would
+	// reject older entries once a tag moves.
+	if _, err := repo.GetTagTarget(entry.TargetID); err != nil {
 		return err
-	}
-
-	tagTargetID, err := repo.GetTagTarget(entry.TargetID)
-	if err != nil {
-		return err
-	}
-
-	if !entry.TargetID.Equal(entryTagRef) && !entry.TargetID.Equal(tagTargetID) {
-		return fmt.Errorf("verifying RSL entry failed, tag reference set to unexpected target")
 	}
 
 	authorizationAttestation, approverKeyIDs, err := getApproverAttestationAndKeyIDs(ctx, repo, policy, attestationsState, entry)
