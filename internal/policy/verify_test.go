@@ -4418,18 +4418,20 @@ func TestVerifyTagEntry(t *testing.T) {
 		assert.NoError(t, err)
 	})
 
-	t.Run("with tag specific policy, tag reference set to unexpected target", func(t *testing.T) {
+	t.Run("with tag specific policy, entry is verified independently of the local tag reference", func(t *testing.T) {
 		repo, policy := createTestRepository(t, createTestStateWithTagPolicy)
 
-		commitIDs := common.AddNTestCommitsToSpecifiedRef(t, repo, "refs/heads/main", 1, gpgKeyBytes)
-		otherTagID := common.CreateTestSignedTag(t, repo, "other", commitIDs[0], gpgKeyBytes)
-		common.CreateTestSignedTag(t, repo, "v1", commitIDs[0], gpgKeyBytes)
+		commitIDs := common.AddNTestCommitsToSpecifiedRef(t, repo, "refs/heads/main", 2, gpgKeyBytes)
+		tagID := common.CreateTestSignedTag(t, repo, "v1", commitIDs[0], gpgKeyBytes)
+		require.NoError(t, repo.SetReference(gitinterface.TagReferenceName("v1"), commitIDs[1]))
 
-		entry := rsl.NewReferenceEntry(gitinterface.TagReferenceName("v1"), otherTagID)
+		entry := rsl.NewReferenceEntry(gitinterface.TagReferenceName("v1"), tagID)
 		entry.ID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
 
+		// Older entries must verify after the tag moves. The local reference is
+		// compared with the latest entry only, once verification succeeds.
 		err := verifyTagEntry(testCtx, repo, policy, nil, entry)
-		assert.ErrorContains(t, err, "tag reference set to unexpected target")
+		assert.NoError(t, err)
 	})
 
 	t.Run("with threshold tag specific policy, RSL entry and authorization by the same principal", func(t *testing.T) {
