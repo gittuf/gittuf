@@ -86,6 +86,9 @@ func (s *Signer) Sign(_ context.Context, data []byte) ([]byte, error) {
 
 	output, err := cmd.Output()
 	if err != nil {
+		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
+			return nil, fmt.Errorf("failed to run command %v: %w\n%s", cmd, err, exitErr.Stderr)
+		}
 		return nil, fmt.Errorf("failed to run command %v: %w", cmd, err)
 	}
 
