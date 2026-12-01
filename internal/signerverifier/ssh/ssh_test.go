@@ -110,6 +110,24 @@ func TestSSH(t *testing.T) {
 	}
 }
 
+func TestSignReportsSSHKeygenStderr(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("file mode bits do not control key access on windows")
+	}
+
+	keyPath := filepath.Join(t.TempDir(), "ed25519")
+	if err := os.WriteFile(keyPath, artifacts.SSHED25519Private, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(keyPath, 0o644); err != nil { //nolint:gosec
+		t.Fatal(err)
+	}
+
+	signer := &Signer{Path: keyPath}
+	_, err := signer.Sign(context.Background(), []byte("DATA"))
+	assert.Regexp(t, "(?i)permissions", err.Error())
+}
+
 func TestVerifyMalformedSignature(t *testing.T) {
 	sslibKey := &signerverifier.SSLibKey{
 		KeyID:   "SHA256:cewFulOIcROWnolPTGEQXG4q7xvLIn3kNTCMqdfoP4E",
