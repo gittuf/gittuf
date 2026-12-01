@@ -101,3 +101,18 @@ func TestGroupCommandSkipsStartup(t *testing.T) {
 	assert.NoFileExists(t, "cpu.prof")
 	assert.NoFileExists(t, "memory.prof")
 }
+
+func TestGroupCommandUnknownSubcommandOutput(t *testing.T) {
+	// A typo in a subcommand should print the same as a typo on the root.
+	_, _, stdErr, err := cmd.ExecuteCommandC(New(), "polcy")
+	assert.Error(t, err)
+	assert.Equal(t, "Error: unknown command \"polcy\" for \"gittuf\"\n\nDid you mean this?\n\tpolicy\n\nRun 'gittuf --help' for usage.\n", stdErr.String())
+
+	_, _, stdErr, err = cmd.ExecuteCommandC(New(), "policy", "remot")
+	assert.Error(t, err)
+	assert.Equal(t, "Error: unknown command \"remot\" for \"gittuf policy\"\n\nDid you mean this?\n\tremote\n\nRun 'gittuf policy --help' for usage.\n", stdErr.String())
+
+	_, _, stdErr, err = cmd.ExecuteCommandC(New(), "policy", "nosuch")
+	assert.Error(t, err)
+	assert.Equal(t, "Error: unknown command \"nosuch\" for \"gittuf policy\"\nRun 'gittuf policy --help' for usage.\n", stdErr.String())
+}

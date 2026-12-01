@@ -34,9 +34,14 @@ func TestPublicKeys(t *testing.T) {
 
 func TestSubcommandRequired(t *testing.T) {
 	cmd := &cobra.Command{Use: "group"}
+	cmd.AddCommand(&cobra.Command{Use: "remote", Run: func(*cobra.Command, []string) {}})
 
 	assert.ErrorIs(t, SubcommandRequired(cmd, nil), pflag.ErrHelp)
-	assert.ErrorContains(t, SubcommandRequired(cmd, []string{"nosuch"}), `unknown command "nosuch" for "group"`)
+	assert.EqualError(t, SubcommandRequired(cmd, []string{"nosuch"}), "unknown command \"nosuch\" for \"group\"\nRun 'group --help' for usage.")
+	assert.EqualError(t, SubcommandRequired(cmd, []string{"remot"}), "unknown command \"remot\" for \"group\"\n\nDid you mean this?\n\tremote\n\nRun 'group --help' for usage.")
+
+	cmd.DisableSuggestions = true
+	assert.EqualError(t, SubcommandRequired(cmd, []string{"remot"}), "unknown command \"remot\" for \"group\"\nRun 'group --help' for usage.")
 }
 
 func TestShowHelp(t *testing.T) {
