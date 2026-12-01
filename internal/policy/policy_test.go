@@ -21,6 +21,7 @@ import (
 	sslibdsse "github.com/gittuf/gittuf/internal/third_party/go-securesystemslib/dsse"
 	"github.com/gittuf/gittuf/internal/tuf"
 	tufv01 "github.com/gittuf/gittuf/internal/tuf/v01"
+	"github.com/gittuf/gittuf/pkg/githash"
 	"github.com/gittuf/gittuf/pkg/gitinterface"
 	"github.com/gittuf/gittuf/pkg/rsl"
 	"github.com/stretchr/testify/assert"
@@ -796,6 +797,87 @@ func TestStateVerify(t *testing.T) {
 		require.Nil(t, err)
 
 		err = state.Verify(testCtx)
+		assert.ErrorIs(t, err, ErrControllerMetadataNotVerified)
+	})
+
+	t.Run("unsuccessful verification when upstream entry is not a reference updater entry", func(t *testing.T) {
+		controllerRepositoryLocation := t.TempDir()
+		networkRepositoryLocation := t.TempDir()
+
+		controllerRepository := gitinterface.CreateTestGitRepository(t, controllerRepositoryLocation, true)
+		controllerState := createTestStateWithGlobalConstraintThreshold(t)
+		controllerState.repository = controllerRepository
+
+		networkRepository := gitinterface.CreateTestGitRepository(t, networkRepositoryLocation, false)
+		networkState := createTestStateWithOnlyRoot(t)
+		networkState.repository = networkRepository
+
+		signer := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
+
+		controllerRootMetadata, err := controllerState.GetRootMetadata(false)
+		require.Nil(t, err)
+		err = controllerRootMetadata.EnableController()
+		require.Nil(t, err)
+		err = controllerRootMetadata.AddNetworkRepository("test", networkRepositoryLocation, []tuf.Principal{tufv01.NewKeyFromSSLibKey(signer.MetadataKey())})
+		require.Nil(t, err)
+		controllerRootEnv, err := dsse.CreateEnvelope(controllerRootMetadata)
+		require.Nil(t, err)
+		controllerRootEnv, err = dsse.SignEnvelope(testCtx, controllerRootEnv, signer)
+		require.Nil(t, err)
+		controllerState.Metadata.RootEnvelope = controllerRootEnv
+		err = controllerState.preprocess()
+		require.Nil(t, err)
+		err = controllerState.Commit(controllerRepository, "Initial policy\n", true, false)
+		require.Nil(t, err)
+		err = Apply(testCtx, controllerRepository, false)
+		require.Nil(t, err)
+		latestControllerEntry, err := rsl.GetLatestEntry(controllerRepository)
+		require.Nil(t, err)
+
+		networkRootMetadata, err := networkState.GetRootMetadata(false)
+		require.Nil(t, err)
+		err = networkRootMetadata.AddControllerRepository("controller", controllerRepositoryLocation, []tuf.Principal{tufv01.NewKeyFromSSLibKey(signer.MetadataKey())})
+		require.Nil(t, err)
+		networkRootEnv, err := dsse.CreateEnvelope(networkRootMetadata)
+		require.Nil(t, err)
+		networkRootEnv, err = dsse.SignEnvelope(testCtx, networkRootEnv, signer)
+		require.Nil(t, err)
+		networkState.Metadata.RootEnvelope = networkRootEnv
+		err = networkState.preprocess()
+		require.Nil(t, err)
+		err = networkState.Commit(networkRepository, "Initial policy\n", true, false)
+		require.Nil(t, err)
+		err = Apply(testCtx, networkRepository, false)
+		require.Nil(t, err)
+
+		err = propagation.PropagateChangesFromUpstreamRepository(networkRepository, controllerRepository, getPropagationDirectivesForNetworkRepository(t, networkRootMetadata), false)
+		require.Nil(t, err)
+
+		latestEntry, err := rsl.GetLatestEntry(networkRepository)
+		require.Nil(t, err)
+		propagationEntry, isPropagationEntry := latestEntry.(*rsl.PropagationEntry)
+		require.True(t, isPropagationEntry)
+
+		// Add an annotation entry to the controller's RSL and record a
+		// propagation entry in the network repository that points to it
+		err = rsl.NewAnnotationEntry([]githash.Hash{latestControllerEntry.GetID()}, false, "test annotation").Commit(controllerRepository, false)
+		require.Nil(t, err)
+		annotationEntry, err := rsl.GetLatestEntry(controllerRepository)
+		require.Nil(t, err)
+		_, isAnnotationEntry := annotationEntry.(*rsl.AnnotationEntry)
+		require.True(t, isAnnotationEntry)
+
+		err = rsl.NewPropagationEntry(propagationEntry.RefName, propagationEntry.TargetID, propagationEntry.UpstreamRepository, annotationEntry.GetID()).Commit(networkRepository, false)
+		require.Nil(t, err)
+
+		latestEntry, err = rsl.GetLatestEntry(networkRepository)
+		require.Nil(t, err)
+		state, err := loadStateForEntry(networkRepository, latestEntry.(rsl.ReferenceUpdaterEntry))
+		require.Nil(t, err)
+
+		assert.NotPanics(t, func() {
+			err = state.Verify(testCtx)
+		})
 		assert.ErrorIs(t, err, ErrControllerMetadataNotVerified)
 	})
 }
