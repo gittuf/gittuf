@@ -33,6 +33,10 @@ If it has been some time (e.g. a week) since the last comment or review by a
 maintainer on your pull request or issue, please feel free to add a comment to
 ask about the status of your contribution.
 
+Maintainers may warn contributors about deviations from expected contribution
+formats, practices, and adherence to this document. Contributors who repeatedly
+ignore or reject changes may be banned from contributing to the project.
+
 ### Pull Requests
 
 gittuf uses the NYU Secure Systems Lab [development
