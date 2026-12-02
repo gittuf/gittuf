@@ -12,15 +12,14 @@ import (
 
 	"github.com/charmbracelet/bubbles/spinner"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/gittuf/gittuf/internal/cmd/policy/persistent"
 	"github.com/stretchr/testify/assert"
 )
 
 func TestUpdateInitDoneMsg(t *testing.T) {
 	o := &options{
-		readOnly:  false,
-		targetRef: "policy",
-		p:         &persistent.Options{SigningKey: "dummy-key"},
+		readOnly:   false,
+		targetRef:  "policy",
+		signingKey: "dummy-key",
 	}
 
 	m := initialModel(context.Background(), o)
@@ -53,9 +52,9 @@ func TestUpdateInitDoneMsg(t *testing.T) {
 
 func TestUpdatePolicyLifecycleResultMsg(t *testing.T) {
 	o := &options{
-		readOnly:  false,
-		targetRef: "policy",
-		p:         &persistent.Options{SigningKey: "dummy-key"},
+		readOnly:   false,
+		targetRef:  "policy",
+		signingKey: "dummy-key",
 	}
 
 	m := initialModel(context.Background(), o)
@@ -82,9 +81,9 @@ func TestUpdatePolicyLifecycleResultMsg(t *testing.T) {
 
 func TestUpdateWindowSizeAndSpinner(t *testing.T) {
 	o := &options{
-		readOnly:  false,
-		targetRef: "policy",
-		p:         &persistent.Options{SigningKey: "dummy-key"},
+		readOnly:   false,
+		targetRef:  "policy",
+		signingKey: "dummy-key",
 	}
 
 	m := initialModel(context.Background(), o)
@@ -111,9 +110,9 @@ func TestUpdateWindowSizeAndSpinner(t *testing.T) {
 
 func TestUpdateGlobalKeybindings(t *testing.T) {
 	o := &options{
-		readOnly:  false,
-		targetRef: "policy",
-		p:         &persistent.Options{SigningKey: "dummy-key"},
+		readOnly:   false,
+		targetRef:  "policy",
+		signingKey: "dummy-key",
 	}
 
 	m := initialModel(context.Background(), o)
@@ -148,9 +147,9 @@ func TestUpdateGlobalKeybindings(t *testing.T) {
 
 func TestUpdateEscNavigationAcrossScreens(t *testing.T) {
 	o := &options{
-		readOnly:  false,
-		targetRef: "policy",
-		p:         &persistent.Options{SigningKey: "dummy-key"},
+		readOnly:   false,
+		targetRef:  "policy",
+		signingKey: "dummy-key",
 	}
 
 	m := initialModel(context.Background(), o)
@@ -183,9 +182,9 @@ func TestUpdateEscNavigationAcrossScreens(t *testing.T) {
 
 func TestUpdateErrorDialogKeyHandling(t *testing.T) {
 	o := &options{
-		readOnly:  false,
-		targetRef: "policy",
-		p:         &persistent.Options{SigningKey: "dummy-key"},
+		readOnly:   false,
+		targetRef:  "policy",
+		signingKey: "dummy-key",
 	}
 
 	m := initialModel(context.Background(), o)

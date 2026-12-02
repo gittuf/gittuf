@@ -9,14 +9,13 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/gittuf/gittuf/internal/cmd/policy/persistent"
 )
 
 func TestHelpScreenUpdateAndNavigation(t *testing.T) {
 	o := &options{
-		readOnly:  false,
-		targetRef: "policy",
-		p:         &persistent.Options{SigningKey: "dummy-key"},
+		readOnly:   false,
+		targetRef:  "policy",
+		signingKey: "dummy-key",
 	}
 
 	m := initialModel(context.Background(), o)
@@ -45,9 +44,9 @@ func TestHelpScreenUpdateAndNavigation(t *testing.T) {
 
 func TestHelpScreenViewRendering(t *testing.T) {
 	o := &options{
-		readOnly:  false,
-		targetRef: "policy",
-		p:         &persistent.Options{SigningKey: "dummy-key"},
+		readOnly:   false,
+		targetRef:  "policy",
+		signingKey: "dummy-key",
 	}
 
 	m := initialModel(context.Background(), o)

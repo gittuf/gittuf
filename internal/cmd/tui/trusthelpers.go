@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/gittuf/gittuf/experimental/gittuf"
-	trustpolicyopts "github.com/gittuf/gittuf/experimental/gittuf/options/trustpolicy"
 	"github.com/gittuf/gittuf/internal/tuf"
 )
 
@@ -76,13 +75,9 @@ func repoAddGlobalRule(ctx context.Context, o *options, gr globalRule) error {
 	if err != nil {
 		return err
 	}
-	signer, err := gittuf.LoadSigner(repo, o.p.SigningKey)
+	signer, err := gittuf.LoadSigner(repo, o.signingKey)
 	if err != nil {
 		return err
-	}
-	var opts []trustpolicyopts.Option
-	if o.p.WithRSLEntry {
-		opts = append(opts, trustpolicyopts.WithRSLEntry())
 	}
 	switch gr.ruleType {
 	case tuf.GlobalRuleThresholdType:
@@ -92,7 +87,7 @@ func repoAddGlobalRule(ctx context.Context, o *options, gr globalRule) error {
 		return repo.AddGlobalRuleThreshold(
 			ctx, signer,
 			gr.ruleName, gr.rulePatterns,
-			gr.threshold, true, opts...,
+			gr.threshold, true,
 		)
 	case tuf.GlobalRuleBlockForcePushesType:
 		if len(gr.rulePatterns) == 0 {
@@ -101,7 +96,7 @@ func repoAddGlobalRule(ctx context.Context, o *options, gr globalRule) error {
 		return repo.AddGlobalRuleBlockForcePushes(
 			ctx, signer,
 			gr.ruleName, gr.rulePatterns,
-			true, opts...,
+			true,
 		)
 	default:
 		return fmt.Errorf("unknown global rule type %q", gr.ruleType)
@@ -114,16 +109,13 @@ func repoRemoveGlobalRule(ctx context.Context, o *options, gr globalRule) error 
 	if err != nil {
 		return err
 	}
-	signer, err := gittuf.LoadSigner(repo, o.p.SigningKey)
+	signer, err := gittuf.LoadSigner(repo, o.signingKey)
 	if err != nil {
 		return err
 	}
-	var opts []trustpolicyopts.Option
-	if o.p.WithRSLEntry {
-		opts = append(opts, trustpolicyopts.WithRSLEntry())
-	}
+
 	return repo.RemoveGlobalRule(
-		ctx, signer, gr.ruleName, true, opts...,
+		ctx, signer, gr.ruleName, true,
 	)
 }
 
@@ -133,13 +125,9 @@ func repoUpdateGlobalRule(ctx context.Context, o *options, gr globalRule) error 
 	if err != nil {
 		return err
 	}
-	signer, err := gittuf.LoadSigner(repo, o.p.SigningKey)
+	signer, err := gittuf.LoadSigner(repo, o.signingKey)
 	if err != nil {
 		return err
-	}
-	var opts []trustpolicyopts.Option
-	if o.p.WithRSLEntry {
-		opts = append(opts, trustpolicyopts.WithRSLEntry())
 	}
 	switch gr.ruleType {
 	case tuf.GlobalRuleThresholdType:
@@ -147,14 +135,14 @@ func repoUpdateGlobalRule(ctx context.Context, o *options, gr globalRule) error 
 			return fmt.Errorf("namespaces not set for global rule type '%s'", tuf.GlobalRuleThresholdType)
 		}
 
-		return repo.UpdateGlobalRuleThreshold(ctx, signer, gr.ruleName, gr.rulePatterns, gr.threshold, true, opts...)
+		return repo.UpdateGlobalRuleThreshold(ctx, signer, gr.ruleName, gr.rulePatterns, gr.threshold, true)
 
 	case tuf.GlobalRuleBlockForcePushesType:
 		if len(gr.rulePatterns) == 0 {
 			return fmt.Errorf("namespaces not set for global rule type '%s'", tuf.GlobalRuleBlockForcePushesType)
 		}
 
-		return repo.UpdateGlobalRuleBlockForcePushes(ctx, signer, gr.ruleName, gr.rulePatterns, true, opts...)
+		return repo.UpdateGlobalRuleBlockForcePushes(ctx, signer, gr.ruleName, gr.rulePatterns, true)
 
 	default:
 		return tuf.ErrUnknownGlobalRuleType
@@ -168,7 +156,7 @@ func repoAddRootKey(ctx context.Context, o *options, keyInput string) error {
 		return err
 	}
 
-	signer, err := gittuf.LoadSigner(repo, o.p.SigningKey)
+	signer, err := gittuf.LoadSigner(repo, o.signingKey)
 	if err != nil {
 		return err
 	}
@@ -178,11 +166,7 @@ func repoAddRootKey(ctx context.Context, o *options, keyInput string) error {
 		return err
 	}
 
-	var opts []trustpolicyopts.Option
-	if o.p.WithRSLEntry {
-		opts = append(opts, trustpolicyopts.WithRSLEntry())
-	}
-	return repo.AddRootKey(ctx, signer, newRootKey, true, opts...)
+	return repo.AddRootKey(ctx, signer, newRootKey, true)
 }
 
 // repoRemoveRootKey take the TUI input and removes a root key from the repository
@@ -192,16 +176,12 @@ func repoRemoveRootKey(ctx context.Context, o *options, keyInput string) error {
 		return err
 	}
 
-	signer, err := gittuf.LoadSigner(repo, o.p.SigningKey)
+	signer, err := gittuf.LoadSigner(repo, o.signingKey)
 	if err != nil {
 		return err
 	}
 
-	opts := []trustpolicyopts.Option{}
-	if o.p.WithRSLEntry {
-		opts = append(opts, trustpolicyopts.WithRSLEntry())
-	}
-	return repo.RemoveRootKey(ctx, signer, keyInput, true, opts...)
+	return repo.RemoveRootKey(ctx, signer, keyInput, true)
 }
 
 // repoAddPolicyKey takes the TUI input and adds a policy key to the repository
@@ -211,7 +191,7 @@ func repoAddPolicyKey(ctx context.Context, o *options, keyInput string) error {
 		return err
 	}
 
-	signer, err := gittuf.LoadSigner(repo, o.p.SigningKey)
+	signer, err := gittuf.LoadSigner(repo, o.signingKey)
 	if err != nil {
 		return err
 	}
@@ -221,11 +201,7 @@ func repoAddPolicyKey(ctx context.Context, o *options, keyInput string) error {
 		return err
 	}
 
-	opts := []trustpolicyopts.Option{}
-	if o.p.WithRSLEntry {
-		opts = append(opts, trustpolicyopts.WithRSLEntry())
-	}
-	return repo.AddTopLevelTargetsKey(ctx, signer, targetsKey, true, opts...)
+	return repo.AddTopLevelTargetsKey(ctx, signer, targetsKey, true)
 }
 
 // repoRemovePolicyKey takes the TUI input and removes a policy key from the repository
@@ -235,16 +211,12 @@ func repoRemovePolicyKey(ctx context.Context, o *options, keyInput string) error
 		return err
 	}
 
-	signer, err := gittuf.LoadSigner(repo, o.p.SigningKey)
+	signer, err := gittuf.LoadSigner(repo, o.signingKey)
 	if err != nil {
 		return err
 	}
 
-	opts := []trustpolicyopts.Option{}
-	if o.p.WithRSLEntry {
-		opts = append(opts, trustpolicyopts.WithRSLEntry())
-	}
-	return repo.RemoveTopLevelTargetsKey(ctx, signer, keyInput, true, opts...)
+	return repo.RemoveTopLevelTargetsKey(ctx, signer, keyInput, true)
 }
 
 func repoUpdateRootThreshold(ctx context.Context, o *options, thresholdInput int) error {
@@ -253,16 +225,12 @@ func repoUpdateRootThreshold(ctx context.Context, o *options, thresholdInput int
 		return err
 	}
 
-	signer, err := gittuf.LoadSigner(repo, o.p.SigningKey)
+	signer, err := gittuf.LoadSigner(repo, o.signingKey)
 	if err != nil {
 		return err
 	}
 
-	opts := []trustpolicyopts.Option{}
-	if o.p.WithRSLEntry {
-		opts = append(opts, trustpolicyopts.WithRSLEntry())
-	}
-	return repo.UpdateRootThreshold(ctx, signer, thresholdInput, true, opts...)
+	return repo.UpdateRootThreshold(ctx, signer, thresholdInput, true)
 }
 
 func repoUpdatePolicyThreshold(ctx context.Context, o *options, thresholdInput int) error {
@@ -271,16 +239,12 @@ func repoUpdatePolicyThreshold(ctx context.Context, o *options, thresholdInput i
 		return err
 	}
 
-	signer, err := gittuf.LoadSigner(repo, o.p.SigningKey)
+	signer, err := gittuf.LoadSigner(repo, o.signingKey)
 	if err != nil {
 		return err
 	}
 
-	opts := []trustpolicyopts.Option{}
-	if o.p.WithRSLEntry {
-		opts = append(opts, trustpolicyopts.WithRSLEntry())
-	}
-	return repo.UpdateTopLevelTargetsThreshold(ctx, signer, thresholdInput, true, opts...)
+	return repo.UpdateTopLevelTargetsThreshold(ctx, signer, thresholdInput, true)
 }
 
 // repoStageTrustChanges stages trust changes to the repository
@@ -300,16 +264,12 @@ func repoSignTrustChanges(ctx context.Context, o *options) error {
 		return err
 	}
 
-	signer, err := gittuf.LoadSigner(repo, o.p.SigningKey)
+	signer, err := gittuf.LoadSigner(repo, o.signingKey)
 	if err != nil {
 		return err
 	}
 
-	opts := []trustpolicyopts.Option{}
-	if o.p.WithRSLEntry {
-		opts = append(opts, trustpolicyopts.WithRSLEntry())
-	}
-	return repo.SignRoot(ctx, signer, true, opts...)
+	return repo.SignRoot(ctx, signer, true)
 }
 
 // repoApplyTrustChanges applies trust changes to the repository
@@ -356,17 +316,12 @@ func repoAddPropagationDirective(ctx context.Context, o *options, name, upstream
 		return err
 	}
 
-	signer, err := gittuf.LoadSigner(repo, o.p.SigningKey)
+	signer, err := gittuf.LoadSigner(repo, o.signingKey)
 	if err != nil {
 		return err
 	}
 
-	opts := []trustpolicyopts.Option{}
-	if o.p.WithRSLEntry {
-		opts = append(opts, trustpolicyopts.WithRSLEntry())
-	}
-
-	return repo.AddPropagationDirective(ctx, signer, name, upstreamRepository, upstreamReference, upstreamPath, downstreamReference, downstreamPath, true, opts...)
+	return repo.AddPropagationDirective(ctx, signer, name, upstreamRepository, upstreamReference, upstreamPath, downstreamReference, downstreamPath, true)
 }
 
 // repoUpdatePropagationDirective updates a propagation directive.
@@ -376,17 +331,12 @@ func repoUpdatePropagationDirective(ctx context.Context, o *options, name, upstr
 		return err
 	}
 
-	signer, err := gittuf.LoadSigner(repo, o.p.SigningKey)
+	signer, err := gittuf.LoadSigner(repo, o.signingKey)
 	if err != nil {
 		return err
 	}
 
-	opts := []trustpolicyopts.Option{}
-	if o.p.WithRSLEntry {
-		opts = append(opts, trustpolicyopts.WithRSLEntry())
-	}
-
-	return repo.UpdatePropagationDirective(ctx, signer, name, upstreamRepository, upstreamReference, upstreamPath, downstreamReference, downstreamPath, true, opts...)
+	return repo.UpdatePropagationDirective(ctx, signer, name, upstreamRepository, upstreamReference, upstreamPath, downstreamReference, downstreamPath, true)
 }
 
 // repoRemovePropagationDirective removes a propagation directive.
@@ -396,17 +346,12 @@ func repoRemovePropagationDirective(ctx context.Context, o *options, name string
 		return err
 	}
 
-	signer, err := gittuf.LoadSigner(repo, o.p.SigningKey)
+	signer, err := gittuf.LoadSigner(repo, o.signingKey)
 	if err != nil {
 		return err
 	}
 
-	opts := []trustpolicyopts.Option{}
-	if o.p.WithRSLEntry {
-		opts = append(opts, trustpolicyopts.WithRSLEntry())
-	}
-
-	return repo.RemovePropagationDirective(ctx, signer, name, true, opts...)
+	return repo.RemovePropagationDirective(ctx, signer, name, true)
 }
 
 // repoAddGitHubApp adds a GitHub App to the root of trust.
@@ -416,7 +361,7 @@ func repoAddGitHubApp(ctx context.Context, o *options, appName, appKeyInput stri
 		return err
 	}
 
-	signer, err := gittuf.LoadSigner(repo, o.p.SigningKey)
+	signer, err := gittuf.LoadSigner(repo, o.signingKey)
 	if err != nil {
 		return err
 	}
@@ -426,12 +371,7 @@ func repoAddGitHubApp(ctx context.Context, o *options, appName, appKeyInput stri
 		return err
 	}
 
-	opts := []trustpolicyopts.Option{}
-	if o.p.WithRSLEntry {
-		opts = append(opts, trustpolicyopts.WithRSLEntry())
-	}
-
-	return repo.AddGitHubApp(ctx, signer, appName, appKey, true, opts...)
+	return repo.AddGitHubApp(ctx, signer, appName, appKey, true)
 }
 
 // repoRemoveGitHubApp removes a GitHub App from the root of trust.
@@ -441,17 +381,12 @@ func repoRemoveGitHubApp(ctx context.Context, o *options, appName string) error 
 		return err
 	}
 
-	signer, err := gittuf.LoadSigner(repo, o.p.SigningKey)
+	signer, err := gittuf.LoadSigner(repo, o.signingKey)
 	if err != nil {
 		return err
 	}
 
-	opts := []trustpolicyopts.Option{}
-	if o.p.WithRSLEntry {
-		opts = append(opts, trustpolicyopts.WithRSLEntry())
-	}
-
-	return repo.RemoveGitHubApp(ctx, signer, appName, true, opts...)
+	return repo.RemoveGitHubApp(ctx, signer, appName, true)
 }
 
 // repoTrustGitHubApp marks GitHub App approvals as trusted.
@@ -461,17 +396,12 @@ func repoTrustGitHubApp(ctx context.Context, o *options, appName string) error {
 		return err
 	}
 
-	signer, err := gittuf.LoadSigner(repo, o.p.SigningKey)
+	signer, err := gittuf.LoadSigner(repo, o.signingKey)
 	if err != nil {
 		return err
 	}
 
-	opts := []trustpolicyopts.Option{}
-	if o.p.WithRSLEntry {
-		opts = append(opts, trustpolicyopts.WithRSLEntry())
-	}
-
-	return repo.TrustGitHubApp(ctx, signer, appName, true, opts...)
+	return repo.TrustGitHubApp(ctx, signer, appName, true)
 }
 
 // repoUntrustGitHubApp marks GitHub App approvals as untrusted.
@@ -481,17 +411,12 @@ func repoUntrustGitHubApp(ctx context.Context, o *options, appName string) error
 		return err
 	}
 
-	signer, err := gittuf.LoadSigner(repo, o.p.SigningKey)
+	signer, err := gittuf.LoadSigner(repo, o.signingKey)
 	if err != nil {
 		return err
 	}
 
-	opts := []trustpolicyopts.Option{}
-	if o.p.WithRSLEntry {
-		opts = append(opts, trustpolicyopts.WithRSLEntry())
-	}
-
-	return repo.UntrustGitHubApp(ctx, signer, appName, true, opts...)
+	return repo.UntrustGitHubApp(ctx, signer, appName, true)
 }
 
 // repoAddControllerRepository adds a controller repository.
@@ -501,7 +426,7 @@ func repoAddControllerRepository(ctx context.Context, o *options, repositoryName
 		return err
 	}
 
-	signer, err := gittuf.LoadSigner(repo, o.p.SigningKey)
+	signer, err := gittuf.LoadSigner(repo, o.signingKey)
 	if err != nil {
 		return err
 	}
@@ -515,12 +440,7 @@ func repoAddControllerRepository(ctx context.Context, o *options, repositoryName
 		initialRootPrincipals = append(initialRootPrincipals, principal)
 	}
 
-	opts := []trustpolicyopts.Option{}
-	if o.p.WithRSLEntry {
-		opts = append(opts, trustpolicyopts.WithRSLEntry())
-	}
-
-	return repo.AddControllerRepository(ctx, signer, repositoryName, repositoryLocation, initialRootPrincipals, true, opts...)
+	return repo.AddControllerRepository(ctx, signer, repositoryName, repositoryLocation, initialRootPrincipals, true)
 }
 
 // repoAddNetworkRepository adds a network repository.
@@ -530,7 +450,7 @@ func repoAddNetworkRepository(ctx context.Context, o *options, repositoryName, r
 		return err
 	}
 
-	signer, err := gittuf.LoadSigner(repo, o.p.SigningKey)
+	signer, err := gittuf.LoadSigner(repo, o.signingKey)
 	if err != nil {
 		return err
 	}
@@ -544,12 +464,7 @@ func repoAddNetworkRepository(ctx context.Context, o *options, repositoryName, r
 		initialRootPrincipals = append(initialRootPrincipals, principal)
 	}
 
-	opts := []trustpolicyopts.Option{}
-	if o.p.WithRSLEntry {
-		opts = append(opts, trustpolicyopts.WithRSLEntry())
-	}
-
-	return repo.AddNetworkRepository(ctx, signer, repositoryName, repositoryLocation, initialRootPrincipals, true, opts...)
+	return repo.AddNetworkRepository(ctx, signer, repositoryName, repositoryLocation, initialRootPrincipals, true)
 }
 
 // repoSetRepositoryLocation sets the canonical repository location.
@@ -559,17 +474,12 @@ func repoSetRepositoryLocation(ctx context.Context, o *options, location string)
 		return err
 	}
 
-	signer, err := gittuf.LoadSigner(repo, o.p.SigningKey)
+	signer, err := gittuf.LoadSigner(repo, o.signingKey)
 	if err != nil {
 		return err
 	}
 
-	opts := []trustpolicyopts.Option{}
-	if o.p.WithRSLEntry {
-		opts = append(opts, trustpolicyopts.WithRSLEntry())
-	}
-
-	return repo.SetRepositoryLocation(ctx, signer, location, true, opts...)
+	return repo.SetRepositoryLocation(ctx, signer, location, true)
 }
 
 // repoMakeController marks the current repository as a controller.
@@ -579,17 +489,12 @@ func repoMakeController(ctx context.Context, o *options) error {
 		return err
 	}
 
-	signer, err := gittuf.LoadSigner(repo, o.p.SigningKey)
+	signer, err := gittuf.LoadSigner(repo, o.signingKey)
 	if err != nil {
 		return err
 	}
 
-	opts := []trustpolicyopts.Option{}
-	if o.p.WithRSLEntry {
-		opts = append(opts, trustpolicyopts.WithRSLEntry())
-	}
-
-	return repo.EnableController(ctx, signer, true, opts...)
+	return repo.EnableController(ctx, signer, true)
 }
 
 // renderDirectives turns propagation directives into screen text.

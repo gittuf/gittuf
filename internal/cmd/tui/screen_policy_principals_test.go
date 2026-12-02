@@ -10,7 +10,6 @@ import (
 
 	"github.com/charmbracelet/bubbles/list"
 	"github.com/gittuf/gittuf/experimental/gittuf"
-	"github.com/gittuf/gittuf/internal/cmd/policy/persistent"
 	"github.com/gittuf/gittuf/internal/policy"
 	artifacts "github.com/gittuf/gittuf/internal/testartifacts"
 	tufv02 "github.com/gittuf/gittuf/internal/tuf/v02"
@@ -40,7 +39,7 @@ func TestPolicyPrincipalsFormSubmit(t *testing.T) {
 		m := &model{
 			ctx: t.Context(),
 			options: &options{
-				p:          &persistent.Options{SigningKey: keyPath},
+				signingKey: keyPath,
 				policyName: policy.TargetsRoleName,
 			},
 			policyPrincipalsScreen: policyPrincipalsScreen{
@@ -89,7 +88,7 @@ func TestPolicyPrincipalsFormEditPerson(t *testing.T) {
 		m := &model{
 			ctx: t.Context(),
 			options: &options{
-				p:          &persistent.Options{SigningKey: keyPath},
+				signingKey: keyPath,
 				policyName: policy.TargetsRoleName,
 			},
 			policyPrincipalsScreen: policyPrincipalsScreen{

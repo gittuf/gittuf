@@ -321,7 +321,7 @@ func repoAddRule(ctx context.Context, o *options, rule rule, authorizedPrincipal
 		return err
 	}
 
-	signer, err := gittuf.LoadSigner(repo, o.p.SigningKey)
+	signer, err := gittuf.LoadSigner(repo, o.signingKey)
 	if err != nil {
 		return err
 	}
@@ -336,7 +336,7 @@ func repoUpdateRule(ctx context.Context, o *options, r rule, authorizedPrincipal
 		return err
 	}
 
-	signer, err := gittuf.LoadSigner(repo, o.p.SigningKey)
+	signer, err := gittuf.LoadSigner(repo, o.signingKey)
 	if err != nil {
 		return err
 	}
@@ -351,7 +351,7 @@ func repoRemoveRule(ctx context.Context, o *options, rule rule) error {
 		return err
 	}
 
-	signer, err := gittuf.LoadSigner(repo, o.p.SigningKey)
+	signer, err := gittuf.LoadSigner(repo, o.signingKey)
 	if err != nil {
 		return err
 	}
@@ -365,7 +365,7 @@ func repoReorderRules(ctx context.Context, o *options, rules []rule) error {
 		return err
 	}
 
-	signer, err := gittuf.LoadSigner(repo, o.p.SigningKey)
+	signer, err := gittuf.LoadSigner(repo, o.signingKey)
 	if err != nil {
 		return err
 	}

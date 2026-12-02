@@ -12,7 +12,6 @@ import (
 	"github.com/charmbracelet/bubbles/list"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/exp/teatest"
-	"github.com/gittuf/gittuf/internal/cmd/policy/persistent"
 	"github.com/gittuf/gittuf/pkg/gitinterface"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -35,9 +34,9 @@ func TestTrustScreenMenuSelectionAndRendering(t *testing.T) {
 	gitinterface.CreateTestGitRepository(t, tmpDir, false)
 
 	o := &options{
-		readOnly:  true,
-		targetRef: "policy",
-		p:         &persistent.Options{SigningKey: "dummy-key"},
+		readOnly:   true,
+		targetRef:  "policy",
+		signingKey: "dummy-key",
 	}
 
 	m := initialModel(context.Background(), o)
@@ -61,9 +60,9 @@ func TestTrustScreenInteractiveNavigation(t *testing.T) {
 	gitinterface.CreateTestGitRepository(t, tmpDir, false)
 
 	o := &options{
-		readOnly:  true,
-		targetRef: "policy",
-		p:         &persistent.Options{SigningKey: "dummy-key"},
+		readOnly:   true,
+		targetRef:  "policy",
+		signingKey: "dummy-key",
 	}
 
 	m := initialModel(context.Background(), o)

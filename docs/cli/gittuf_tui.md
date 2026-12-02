@@ -13,12 +13,11 @@ gittuf tui [flags]
 ### Options
 
 ```
-      --create-rsl-entry[=true|false]   create RSL entry for policy change immediately (note: the RSL will not be synced with the remote)
-  -h, --help[=true|false]               help for tui
-      --policy-name string              name of policy file to make changes to (default "targets")
-      --read-only[=true|false]          interact with the TUI in read-only mode
-  -k, --signing-key string              signing key to use to sign policy metadata (path to SSH key, "gpg:<fingerprint>" for GPG, "fulcio:" for Sigstore)
-      --target-ref string               specify which policy ref should be inspected (default "policy")
+  -h, --help[=true|false]        help for tui
+      --policy-name string       name of policy file to make changes to (default "targets")
+      --read-only[=true|false]   interact with the TUI in read-only mode
+  -k, --signing-key string       signing key to use to sign policy metadata (path to SSH key, "gpg:<fingerprint>" for GPG, "fulcio:" for Sigstore)
+      --target-ref string        specify which policy ref should be inspected (default "policy")
 ```
 
 ### Options inherited from parent commands

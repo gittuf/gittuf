@@ -459,7 +459,7 @@ func loadRepoCmd(ctx context.Context, o *options) tea.Cmd {
 		var signerError string
 
 		if !readOnly {
-			signer, err = gittuf.LoadSigner(repo, o.p.SigningKey)
+			signer, err = gittuf.LoadSigner(repo, o.signingKey)
 			if err != nil {
 				readOnly = true
 				if errors.Is(err, gittuf.ErrSigningKeyNotSpecified) {
