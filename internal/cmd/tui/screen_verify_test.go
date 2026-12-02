@@ -11,14 +11,13 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/exp/teatest"
-	"github.com/gittuf/gittuf/internal/cmd/policy/persistent"
 )
 
 func TestVerifyUINavigation(t *testing.T) {
 	o := &options{
-		readOnly:  true,
-		targetRef: "policy",
-		p:         &persistent.Options{SigningKey: "dummy-key"},
+		readOnly:   true,
+		targetRef:  "policy",
+		signingKey: "dummy-key",
 	}
 
 	m := initialModel(context.Background(), o)

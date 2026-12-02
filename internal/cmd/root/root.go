@@ -14,7 +14,6 @@ import (
 	"github.com/gittuf/gittuf/internal/cmd/attest"
 	"github.com/gittuf/gittuf/internal/cmd/clone"
 	"github.com/gittuf/gittuf/internal/cmd/policy"
-	"github.com/gittuf/gittuf/internal/cmd/policy/persistent"
 	"github.com/gittuf/gittuf/internal/cmd/profile"
 	"github.com/gittuf/gittuf/internal/cmd/rsl"
 	"github.com/gittuf/gittuf/internal/cmd/sync"
@@ -153,7 +152,7 @@ func New() *cobra.Command {
 	cmd.AddCommand(verifynetwork.New())
 	cmd.AddCommand(verifyref.New())
 	cmd.AddCommand(version.New())
-	cmd.AddCommand(tui.New(&persistent.Options{}))
+	cmd.AddCommand(tui.New())
 
 	return cmd
 }

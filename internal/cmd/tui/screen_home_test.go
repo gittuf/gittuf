@@ -9,15 +9,14 @@ import (
 
 	"github.com/charmbracelet/bubbles/list"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/gittuf/gittuf/internal/cmd/policy/persistent"
 	"github.com/stretchr/testify/assert"
 )
 
 func TestHomeScreenMenuSelections(t *testing.T) {
 	o := &options{
-		readOnly:  false,
-		targetRef: "policy",
-		p:         &persistent.Options{SigningKey: "dummy-key"},
+		readOnly:   false,
+		targetRef:  "policy",
+		signingKey: "dummy-key",
 	}
 
 	m := initialModel(context.Background(), o)
@@ -45,9 +44,9 @@ func TestHomeScreenMenuSelections(t *testing.T) {
 
 func TestHomeScreenViewRendering(t *testing.T) {
 	o := &options{
-		readOnly:  false,
-		targetRef: "policy",
-		p:         &persistent.Options{SigningKey: "dummy-key"},
+		readOnly:   false,
+		targetRef:  "policy",
+		signingKey: "dummy-key",
 	}
 
 	m := initialModel(context.Background(), o)

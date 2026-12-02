@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/bubbles/list"
-	"github.com/gittuf/gittuf/internal/cmd/policy/persistent"
 )
 
 func TestViewHelperFunctions(t *testing.T) {
@@ -66,9 +65,9 @@ func TestViewHelperFunctions(t *testing.T) {
 
 func TestDiffOverlayRendering(t *testing.T) {
 	o := &options{
-		readOnly:  true,
-		targetRef: "policy",
-		p:         &persistent.Options{SigningKey: "dummy-key"},
+		readOnly:   true,
+		targetRef:  "policy",
+		signingKey: "dummy-key",
 	}
 
 	m := initialModel(context.Background(), o)
@@ -93,9 +92,9 @@ func TestDiffOverlayRendering(t *testing.T) {
 
 func TestGenerateStagedDiffEqualTips(t *testing.T) {
 	o := &options{
-		readOnly:  true,
-		targetRef: "policy",
-		p:         &persistent.Options{SigningKey: "dummy-key"},
+		readOnly:   true,
+		targetRef:  "policy",
+		signingKey: "dummy-key",
 	}
 
 	m := initialModel(context.Background(), o)
@@ -107,9 +106,9 @@ func TestGenerateStagedDiffEqualTips(t *testing.T) {
 
 func TestRenderFooterBoxVariants(t *testing.T) {
 	o := &options{
-		readOnly:  true,
-		targetRef: "policy",
-		p:         &persistent.Options{SigningKey: "dummy-key"},
+		readOnly:   true,
+		targetRef:  "policy",
+		signingKey: "dummy-key",
 	}
 
 	m := initialModel(context.Background(), o)
@@ -133,9 +132,9 @@ func TestRenderFooterBoxVariants(t *testing.T) {
 
 func TestRenderErrorAndPopupDialog(t *testing.T) {
 	o := &options{
-		readOnly:  false,
-		targetRef: "policy",
-		p:         &persistent.Options{SigningKey: "dummy-key"},
+		readOnly:   false,
+		targetRef:  "policy",
+		signingKey: "dummy-key",
 	}
 
 	m := initialModel(context.Background(), o)
@@ -178,9 +177,9 @@ func TestRenderStatusBar(t *testing.T) {
 
 func TestRenderListOrEmpty(t *testing.T) {
 	o := &options{
-		readOnly:  true,
-		targetRef: "policy",
-		p:         &persistent.Options{SigningKey: "dummy-key"},
+		readOnly:   true,
+		targetRef:  "policy",
+		signingKey: "dummy-key",
 	}
 
 	m := initialModel(context.Background(), o)
@@ -206,9 +205,9 @@ func TestRenderListOrEmpty(t *testing.T) {
 
 func TestModelViewScreenStates(t *testing.T) {
 	o := &options{
-		readOnly:  false,
-		targetRef: "policy",
-		p:         &persistent.Options{SigningKey: "dummy-key"},
+		readOnly:   false,
+		targetRef:  "policy",
+		signingKey: "dummy-key",
 	}
 
 	m := initialModel(context.Background(), o)

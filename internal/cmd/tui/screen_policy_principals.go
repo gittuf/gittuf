@@ -491,7 +491,7 @@ func repoAddKeys(ctx context.Context, o *options, keys []tuf.Principal) error {
 	if err != nil {
 		return err
 	}
-	signer, err := gittuf.LoadSigner(repo, o.p.SigningKey)
+	signer, err := gittuf.LoadSigner(repo, o.signingKey)
 	if err != nil {
 		return err
 	}
@@ -503,7 +503,7 @@ func repoAddPrincipal(ctx context.Context, o *options, person *tufv02.Person) er
 	if err != nil {
 		return err
 	}
-	signer, err := gittuf.LoadSigner(repo, o.p.SigningKey)
+	signer, err := gittuf.LoadSigner(repo, o.signingKey)
 	if err != nil {
 		return err
 	}
@@ -515,7 +515,7 @@ func repoUpdatePrincipal(ctx context.Context, o *options, person *tufv02.Person)
 	if err != nil {
 		return err
 	}
-	signer, err := gittuf.LoadSigner(repo, o.p.SigningKey)
+	signer, err := gittuf.LoadSigner(repo, o.signingKey)
 	if err != nil {
 		return err
 	}
@@ -527,7 +527,7 @@ func repoRemovePrincipal(ctx context.Context, o *options, personID string) error
 	if err != nil {
 		return err
 	}
-	signer, err := gittuf.LoadSigner(repo, o.p.SigningKey)
+	signer, err := gittuf.LoadSigner(repo, o.signingKey)
 	if err != nil {
 		return err
 	}

@@ -23,6 +23,14 @@ func init() {
 	lipgloss.SetColorProfile(termenv.Ascii)
 }
 
+func TestTUIFlags(t *testing.T) {
+	cmd := New()
+
+	signingKey := cmd.Flags().Lookup("signing-key")
+	require.NotNil(t, signingKey)
+	assert.Equal(t, "k", signingKey.Shorthand)
+}
+
 func TestTUI(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Chdir(tmpDir)
