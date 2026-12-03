@@ -18,7 +18,7 @@ require (
 	github.com/mattn/go-shellwords v1.0.17
 	github.com/muesli/termenv v0.16.0
 	github.com/secure-systems-lab/go-securesystemslib v0.11.1
-	github.com/sigstore/cosign/v3 v3.1.4
+	github.com/sigstore/cosign/v3 v3.1.6
 	github.com/sigstore/fulcio v1.10.2
 	github.com/sigstore/gitsign v0.18.0
 	github.com/sigstore/protobuf-specs v0.5.3-0.20261112181914-a84bc5ff572a
