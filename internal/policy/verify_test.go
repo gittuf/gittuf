@@ -29,42 +29,106 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// FIXME: the verification tests do not check for expected failures. More
-// broadly, we need to rework the test setup here starting with
+// FIXME: we need to rework the test setup here starting with
 // createTestRepository and the state creation helpers.
 
 func TestVerifyRef(t *testing.T) {
-	repo, _ := createTestRepository(t, createTestStateWithPolicy)
-	refName := "refs/heads/main"
+	t.Run("successful verification", func(t *testing.T) {
+		repo, _ := createTestRepository(t, createTestStateWithPolicy)
+		refName := "refs/heads/main"
 
-	commitIDs := common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 1, gpgKeyBytes)
-	entry := rsl.NewReferenceEntry(refName, commitIDs[0])
-	common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
+		commitIDs := common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 1, gpgKeyBytes)
+		entry := rsl.NewReferenceEntry(refName, commitIDs[0])
+		common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
 
-	verifier := NewPolicyVerifier(repo)
+		verifier := NewPolicyVerifier(repo)
 
-	currentTip, err := verifier.VerifyRef(testCtx, refName)
-	assert.Nil(t, err)
-	assert.Equal(t, commitIDs[0], currentTip)
+		currentTip, err := verifier.VerifyRef(testCtx, refName)
+		assert.Nil(t, err)
+		assert.Equal(t, commitIDs[0], currentTip)
+	})
+
+	t.Run("policy violation, unauthorized commit signature", func(t *testing.T) {
+		repo, _ := createTestRepository(t, createTestStateWithPolicy)
+		refName := "refs/heads/main"
+
+		commitIDs := common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 1, gpgUnauthorizedKeyBytes)
+		entry := rsl.NewReferenceEntry(refName, commitIDs[0])
+		common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgUnauthorizedKeyBytes)
+
+		verifier := NewPolicyVerifier(repo)
+
+		_, err := verifier.VerifyRef(testCtx, refName)
+		assert.ErrorIs(t, err, ErrVerificationFailed)
+	})
+
+	t.Run("no RSL entry for reference", func(t *testing.T) {
+		repo, _ := createTestRepository(t, createTestStateWithPolicy)
+		verifier := NewPolicyVerifier(repo)
+
+		// The reference exists but has never been recorded in the RSL, so
+		// verification must fail instead of silently returning no state.
+		common.AddNTestCommitsToSpecifiedRef(t, repo, "refs/heads/feature", 1, gpgKeyBytes)
+
+		_, err := verifier.VerifyRef(testCtx, "refs/heads/feature")
+		assert.ErrorIs(t, err, rsl.ErrRSLEntryNotFound)
+
+		// Unknown references fail in the same way.
+		_, err = verifier.VerifyRef(testCtx, "refs/heads/nonexistent")
+		assert.ErrorIs(t, err, rsl.ErrRSLEntryNotFound)
+	})
 }
 
 func TestVerifyRefFull(t *testing.T) {
-	// FIXME: currently this test is identical to the one for VerifyRef.
-	// This is because it's not trivial to create a bunch of test policy / RSL
-	// states cleanly. We need something that is easy to maintain and add cases
-	// to.
-	repo, _ := createTestRepository(t, createTestStateWithPolicy)
-	refName := "refs/heads/main"
+	t.Run("successful verification", func(t *testing.T) {
+		repo, _ := createTestRepository(t, createTestStateWithPolicy)
+		refName := "refs/heads/main"
 
-	commitIDs := common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 1, gpgKeyBytes)
-	entry := rsl.NewReferenceEntry(refName, commitIDs[0])
-	common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
+		commitIDs := common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 1, gpgKeyBytes)
+		entry := rsl.NewReferenceEntry(refName, commitIDs[0])
+		common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
 
-	verifier := NewPolicyVerifier(repo)
+		verifier := NewPolicyVerifier(repo)
 
-	currentTip, err := verifier.VerifyRefFull(testCtx, refName)
-	assert.Nil(t, err)
-	assert.Equal(t, commitIDs[0], currentTip)
+		currentTip, err := verifier.VerifyRefFull(testCtx, refName)
+		assert.Nil(t, err)
+		assert.Equal(t, commitIDs[0], currentTip)
+	})
+
+	t.Run("policy violation in first entry for reference", func(t *testing.T) {
+		repo, _ := createTestRepository(t, createTestStateWithPolicy)
+		refName := "refs/heads/main"
+
+		// The first entry for the reference records commits signed by an
+		// unauthorized key, violating policy.
+		commitIDs := common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 1, gpgUnauthorizedKeyBytes)
+		firstEntry := rsl.NewReferenceEntry(refName, commitIDs[0])
+		common.CreateTestRSLReferenceEntryCommit(t, repo, firstEntry, gpgUnauthorizedKeyBytes)
+
+		// The latest entry records an authorized commit. VerifyRef only inspects
+		// the latest entry, so it passes, while VerifyRefFull walks back to the
+		// first entry and surfaces the earlier violation.
+		commitIDs = common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 1, gpgKeyBytes)
+		latestEntry := rsl.NewReferenceEntry(refName, commitIDs[0])
+		common.CreateTestRSLReferenceEntryCommit(t, repo, latestEntry, gpgKeyBytes)
+
+		verifier := NewPolicyVerifier(repo)
+
+		currentTip, err := verifier.VerifyRef(testCtx, refName)
+		assert.Nil(t, err)
+		assert.Equal(t, commitIDs[0], currentTip)
+
+		_, err = verifier.VerifyRefFull(testCtx, refName)
+		assert.ErrorIs(t, err, ErrVerificationFailed)
+	})
+
+	t.Run("no RSL entry for reference", func(t *testing.T) {
+		repo, _ := createTestRepository(t, createTestStateWithPolicy)
+		verifier := NewPolicyVerifier(repo)
+
+		_, err := verifier.VerifyRefFull(testCtx, "refs/heads/nonexistent")
+		assert.ErrorIs(t, err, rsl.ErrRSLEntryNotFound)
+	})
 }
 
 func TestVerifyRefFromEntry(t *testing.T) {
