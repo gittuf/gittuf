@@ -62,10 +62,6 @@ func Clone(ctx context.Context, remoteURL, dir, initialBranch string, expectedRo
 	if err != nil {
 		return nil, removeCloneDir(dir, errors.Join(ErrCloningRepository, err))
 	}
-	head, err := r.GetSymbolicReferenceTarget("HEAD")
-	if err != nil {
-		return nil, errors.Join(ErrCloningRepository, err)
-	}
 
 	repository := &Repository{r: newStorer(r)}
 
@@ -107,6 +103,14 @@ func Clone(ctx context.Context, remoteURL, dir, initialBranch string, expectedRo
 		}
 	}
 	slog.Debug("Verifying HEAD...")
+	head, err := r.GetSymbolicReferenceTarget("HEAD")
+	if err != nil {
+		if initialBranch == "" {
+			return repository, errors.Join(ErrCloningRepository, err)
+		}
+		// git clone --branch <tag> leaves HEAD detached at the tag
+		head = gitinterface.TagReferenceName(initialBranch)
+	}
 	return repository, repository.VerifyRef(ctx, head)
 }
 
