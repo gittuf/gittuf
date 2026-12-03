@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 440" width="760" height="440" font-family="Helvetica, Arial, sans-serif" font-size="13">
+<title>First push of 20,000 references: time by maximum updates per entry</title>
+<rect width="760" height="440" fill="#ffffff"/>
+<text x="78" y="24" font-size="15" font-weight="bold" fill="#1f2328">First push of 20,000 references</text>
+<text x="78" y="42" fill="#59636e">Time by maximum updates per entry, both axes logarithmic</text>
+<line x1="78" y1="376.0" x2="610" y2="376.0" stroke="#d8dee4" stroke-width="1"/>
+<text x="70" y="380.0" text-anchor="end" fill="#59636e">0.01 s</text>
+<line x1="78" y1="312.0" x2="610" y2="312.0" stroke="#d8dee4" stroke-width="1"/>
+<text x="70" y="316.0" text-anchor="end" fill="#59636e">0.1 s</text>
+<line x1="78" y1="248.0" x2="610" y2="248.0" stroke="#d8dee4" stroke-width="1"/>
+<text x="70" y="252.0" text-anchor="end" fill="#59636e">1 s</text>
+<line x1="78" y1="184.0" x2="610" y2="184.0" stroke="#d8dee4" stroke-width="1"/>
+<text x="70" y="188.0" text-anchor="end" fill="#59636e">10 s</text>
+<line x1="78" y1="120.0" x2="610" y2="120.0" stroke="#d8dee4" stroke-width="1"/>
+<text x="70" y="124.0" text-anchor="end" fill="#59636e">100 s</text>
+<line x1="78" y1="56.0" x2="610" y2="56.0" stroke="#d8dee4" stroke-width="1"/>
+<text x="70" y="60.0" text-anchor="end" fill="#59636e">1000 s</text>
+<line x1="78.0" y1="376" x2="78.0" y2="381" stroke="#59636e"/>
+<text x="78.0" y="396" text-anchor="middle" fill="#59636e">1</text>
+<line x1="292.6" y1="376" x2="292.6" y2="381" stroke="#59636e"/>
+<text x="292.6" y="396" text-anchor="middle" fill="#59636e">64</text>
+<line x1="364.2" y1="376" x2="364.2" y2="381" stroke="#59636e"/>
+<text x="364.2" y="396" text-anchor="middle" fill="#59636e">256</text>
+<line x1="435.7" y1="376" x2="435.7" y2="381" stroke="#59636e"/>
+<text x="435.7" y="396" text-anchor="middle" fill="#59636e">1,024</text>
+<line x1="507.2" y1="376" x2="507.2" y2="381" stroke="#59636e"/>
+<text x="507.2" y="396" text-anchor="middle" fill="#59636e">4,096</text>
+<line x1="589.1" y1="376" x2="589.1" y2="381" stroke="#59636e"/>
+<text x="589.1" y="396" text-anchor="middle" fill="#59636e">20,000</text>
+<line x1="78" y1="376" x2="610" y2="376" stroke="#59636e"/>
+<text x="344.0" y="424" text-anchor="middle" fill="#1f2328">Maximum updates per entry</text>
+<line x1="507.2" y1="56" x2="507.2" y2="376" stroke="#59636e" stroke-dasharray="4 4"/>
+<text x="501.2" y="68" text-anchor="end" fill="#59636e">proposed limit</text>
+<polyline points="78.0,86.6 292.6,203.3 364.2,240.7 435.7,277.2 507.2,309.4 589.1,337.5" fill="none" stroke="#0969da" stroke-width="2"/>
+<circle cx="78.0" cy="86.6" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="292.6" cy="203.3" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="364.2" cy="240.7" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="435.7" cy="277.2" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="507.2" cy="309.4" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="589.1" cy="337.5" r="4" fill="#0969da" stroke="#ffffff" stroke-width="1.5"/>
+<text x="599.1" y="347.5" fill="#0969da" font-weight="bold">Write entries</text>
+<polyline points="78.0,120.0 292.6,242.9 364.2,275.6 435.7,298.9 507.2,312.0 589.1,304.7" fill="none" stroke="#bc4c00" stroke-width="2"/>
+<circle cx="78.0" cy="120.0" r="4" fill="#bc4c00" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="292.6" cy="242.9" r="4" fill="#bc4c00" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="364.2" cy="275.6" r="4" fill="#bc4c00" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="435.7" cy="298.9" r="4" fill="#bc4c00" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="507.2" cy="312.0" r="4" fill="#bc4c00" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="589.1" cy="304.7" r="4" fill="#bc4c00" stroke="#ffffff" stroke-width="1.5"/>
+<text x="599.1" y="302.7" fill="#bc4c00" font-weight="bold">Verify main, cold</text>
+<text x="86.0" y="78.6" fill="#1f2328">332 s</text>
+<text x="86.0" y="112.0" fill="#1f2328">100 s</text>
+</svg>
