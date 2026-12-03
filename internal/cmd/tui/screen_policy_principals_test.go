@@ -41,6 +41,7 @@ func TestPolicyPrincipalsFormSubmit(t *testing.T) {
 			options: &options{
 				signingKey: keyPath,
 				policyName: policy.TargetsRoleName,
+				targetRef:  "policy",
 			},
 			policyPrincipalsScreen: policyPrincipalsScreen{
 				list: newMenuList("Policy Principals", []list.Item{}, newDelegate(4)),
@@ -90,6 +91,7 @@ func TestPolicyPrincipalsFormEditPerson(t *testing.T) {
 			options: &options{
 				signingKey: keyPath,
 				policyName: policy.TargetsRoleName,
+				targetRef:  "policy",
 			},
 			policyPrincipalsScreen: policyPrincipalsScreen{
 				list: newMenuList("Policy Principals", []list.Item{}, newDelegate(4)),
