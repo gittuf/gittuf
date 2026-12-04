@@ -5,6 +5,7 @@ package version //nolint:revive
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/gittuf/gittuf/internal/dev"
 	"github.com/gittuf/gittuf/internal/version"
@@ -16,12 +17,8 @@ type options struct{}
 func (o *options) AddFlags(_ *cobra.Command) {}
 
 func (o *options) Run(cmd *cobra.Command, _ []string) error {
-	v := version.GetVersion()
-	if v[0] == 'v' {
-		v = v[1:]
-	}
 	stdOut := cmd.OutOrStdout()
-	if _, err := fmt.Fprintf(stdOut, "gittuf version %s\n", v); err != nil {
+	if _, err := fmt.Fprintf(stdOut, "gittuf version %s\n", formatVersion(version.GetVersion())); err != nil {
 		return err
 	}
 
@@ -32,6 +29,12 @@ func (o *options) Run(cmd *cobra.Command, _ []string) error {
 	}
 
 	return nil
+}
+
+// formatVersion strips the leading "v" from a version string, if present. It
+// must not panic on an empty or short string.
+func formatVersion(v string) string {
+	return strings.TrimPrefix(v, "v")
 }
 
 func New() *cobra.Command {
