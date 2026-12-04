@@ -186,6 +186,16 @@ func TestSetRepositoryLocation(t *testing.T) {
 	rootMetadata, err := state.GetRootMetadata(false)
 	assert.Nil(t, err)
 	assert.Equal(t, location, rootMetadata.GetRepositoryLocation())
+	// Setting the same location again should be a no-op
+	policyTip, err := r.r.GetReference(policy.PolicyStagingRef)
+	require.NoError(t, err)
+
+	err = r.SetRepositoryLocation(testCtx, sv, location, false)
+	require.NoError(t, err)
+
+	currentPolicyTip, err := r.r.GetReference(policy.PolicyStagingRef)
+	require.NoError(t, err)
+	assert.Equal(t, policyTip, currentPolicyTip)
 
 	t.Run("miscellaneous error checking", func(t *testing.T) {
 		tempDir := t.TempDir()
@@ -1035,6 +1045,16 @@ func TestUpdateRootThreshold(t *testing.T) {
 		t.Fatal(err)
 	}
 	assert.Equal(t, 2, rootThreshold)
+	// Setting the same threshold again should be a no-op
+	policyTip, err := r.r.GetReference(policy.PolicyStagingRef)
+	require.NoError(t, err)
+
+	err = r.UpdateRootThreshold(testCtx, signer, 2, false)
+	require.NoError(t, err)
+
+	currentPolicyTip, err := r.r.GetReference(policy.PolicyStagingRef)
+	require.NoError(t, err)
+	assert.Equal(t, policyTip, currentPolicyTip)
 
 	t.Run("threshold boundary validation: cannot set threshold higher than keys", func(t *testing.T) {
 		r := createTestRepositoryWithRoot(t, "")
@@ -1132,6 +1152,17 @@ func TestUpdateTopLevelTargetsThreshold(t *testing.T) {
 		t.Fatal(err)
 	}
 	assert.Equal(t, 2, targetsThreshold)
+
+	// Setting the same threshold again should be a no-op
+	policyTip, err := r.r.GetReference(policy.PolicyStagingRef)
+	require.NoError(t, err)
+
+	err = r.UpdateTopLevelTargetsThreshold(testCtx, sv, 2, false)
+	require.NoError(t, err)
+
+	currentPolicyTip, err := r.r.GetReference(policy.PolicyStagingRef)
+	require.NoError(t, err)
+	assert.Equal(t, policyTip, currentPolicyTip)
 
 	t.Run("miscellaneous error checking", func(t *testing.T) {
 		tempDir := t.TempDir()
@@ -1852,6 +1883,46 @@ func TestUpdateGlobalRule(t *testing.T) {
 		assert.Equal(t, []string{"git:refs/heads/main"}, globalRules[0].(tuf.GlobalRuleBlockForcePushes).GetProtectedNamespaces())
 	})
 
+	t.Run("update threshold global rule with same values is a no-op", func(t *testing.T) {
+		r := createTestRepositoryWithRoot(t, "")
+
+		rootSigner := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
+
+		err := r.AddGlobalRuleThreshold(testCtx, rootSigner, "require-approval-for-main", []string{"git:refs/heads/main"}, 1, false)
+		require.NoError(t, err)
+
+		// Setting the same threshold global rule again should be a no-op
+		policyTip, err := r.r.GetReference(policy.PolicyStagingRef)
+		require.NoError(t, err)
+
+		err = r.UpdateGlobalRuleThreshold(testCtx, rootSigner, "require-approval-for-main", []string{"git:refs/heads/main"}, 1, false)
+		require.NoError(t, err)
+
+		currentPolicyTip, err := r.r.GetReference(policy.PolicyStagingRef)
+		require.NoError(t, err)
+		assert.Equal(t, policyTip, currentPolicyTip)
+	})
+
+	t.Run("update force push global rule with same values is a no-op", func(t *testing.T) {
+		r := createTestRepositoryWithRoot(t, "")
+
+		rootSigner := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
+
+		err := r.AddGlobalRuleBlockForcePushes(testCtx, rootSigner, "block-force-pushes-for-main", []string{"git:refs/heads/main"}, false)
+		require.NoError(t, err)
+
+		// Setting the same force push global rule again should be a no-op
+		policyTip, err := r.r.GetReference(policy.PolicyStagingRef)
+		require.NoError(t, err)
+
+		err = r.UpdateGlobalRuleBlockForcePushes(testCtx, rootSigner, "block-force-pushes-for-main", []string{"git:refs/heads/main"}, false)
+		require.NoError(t, err)
+
+		currentPolicyTip, err := r.r.GetReference(policy.PolicyStagingRef)
+		require.NoError(t, err)
+		assert.Equal(t, policyTip, currentPolicyTip)
+	})
+
 	t.Run("miscellaneous error checking", func(t *testing.T) {
 		tempDir := t.TempDir()
 		repo := gitinterface.CreateTestGitRepository(t, tempDir, false)
@@ -2072,6 +2143,17 @@ func TestUpdatePropagationDirective(t *testing.T) {
 		directives = rootMetadata.GetPropagationDirectives()
 		assert.Len(t, directives, 1)
 		assert.Equal(t, tufv01.NewPropagationDirective("test", "https://newexample.com/git/repository", "refs/newheads/main", "upstreamPath/", "refs/newheads/main", "newupstream/"), directives[0])
+
+		// Setting the same propagation directive again should be a no-op
+		policyTip, err := r.r.GetReference(policy.PolicyStagingRef)
+		require.NoError(t, err)
+
+		err = r.UpdatePropagationDirective(testCtx, rootSigner, "test", "https://newexample.com/git/repository", "refs/newheads/main", "upstreamPath/", "refs/newheads/main", "newupstream/", false)
+		require.NoError(t, err)
+
+		currentPolicyTip, err := r.r.GetReference(policy.PolicyStagingRef)
+		require.NoError(t, err)
+		assert.Equal(t, policyTip, currentPolicyTip)
 	})
 
 	t.Run("with tuf v02 metadata", func(t *testing.T) {
@@ -2117,6 +2199,17 @@ func TestUpdatePropagationDirective(t *testing.T) {
 		directives = rootMetadata.GetPropagationDirectives()
 		assert.Len(t, directives, 1)
 		assert.Equal(t, tufv02.NewPropagationDirective("test", "https://newexample.com/git/repository", "refs/newheads/main", "upstreamPath/", "refs/newheads/main", "newupstream/"), directives[0])
+
+		// Setting the same propagation directive again should be a no-op
+		policyTip, err := r.r.GetReference(policy.PolicyStagingRef)
+		require.NoError(t, err)
+
+		err = r.UpdatePropagationDirective(testCtx, rootSigner, "test", "https://newexample.com/git/repository", "refs/newheads/main", "upstreamPath/", "refs/newheads/main", "newupstream/", false)
+		require.NoError(t, err)
+
+		currentPolicyTip, err := r.r.GetReference(policy.PolicyStagingRef)
+		require.NoError(t, err)
+		assert.Equal(t, policyTip, currentPolicyTip)
 	})
 
 	t.Run("miscellaneous error checking", func(t *testing.T) {
