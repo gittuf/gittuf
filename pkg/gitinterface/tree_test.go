@@ -540,6 +540,76 @@ func TestGetMergeTree(t *testing.T) {
 	})
 }
 
+func TestCreateSubtreeFromUpstreamRepositoryPreservesModes(t *testing.T) {
+	for _, cached := range []bool{false, true} {
+		for _, upstreamPath := range []string{"", "source"} {
+			t.Run(fmt.Sprintf("cached=%t/upstreamPath=%s", cached, upstreamPath), func(t *testing.T) {
+				upstream := CreateTestGitRepository(t, t.TempDir(), true)
+				downstream := CreateTestGitRepository(t, t.TempDir(), true)
+				writeTree := func(repo *Repository, entries string) Hash {
+					t.Helper()
+					id, err := repo.executor("mktree", "-z").withStdIn(bytes.NewBufferString(entries)).executeString()
+					require.Nil(t, err)
+					treeID, err := NewHash(id)
+					require.Nil(t, err)
+					return treeID
+				}
+
+				script, err := upstream.WriteBlob([]byte("#!/bin/sh\necho upstream\n"))
+				require.Nil(t, err)
+				link, err := upstream.WriteBlob([]byte("run.sh"))
+				require.Nil(t, err)
+				entries := fmt.Sprintf("100755 blob %s\trun.sh\x00120000 blob %s\tlink\x00", script, link)
+				subtree := writeTree(upstream, entries)
+				root := subtree
+				if upstreamPath != "" {
+					root = writeTree(upstream, fmt.Sprintf("040000 tree %s\tsource\x00", subtree))
+				}
+				commit, err := upstream.Commit(root, "refs/heads/main", "Initial commit\n", false)
+				require.Nil(t, err)
+				if cached {
+					require.Nil(t, downstream.FetchObject(upstream.gitDirPath, commit))
+				}
+
+				localScript, err := downstream.WriteBlob([]byte("#!/bin/sh\necho downstream\n"))
+				require.Nil(t, err)
+				localLink, err := downstream.WriteBlob([]byte("local.sh"))
+				require.Nil(t, err)
+				localEntries := fmt.Sprintf("100755 blob %s\tlocal.sh\x00120000 blob %s\tlink\x00", localScript, localLink)
+				localTree := writeTree(downstream, localEntries)
+				parent := writeTree(downstream, localEntries+fmt.Sprintf("040000 tree %s\tvendor\x00040000 tree %s\tvendor-other\x00", localTree, localTree))
+				root = writeTree(downstream, localEntries+fmt.Sprintf("040000 tree %s\tparent\x00", parent))
+				_, err = downstream.Commit(root, "refs/heads/main", "Initial commit\n", false)
+				require.Nil(t, err)
+
+				commit, err = downstream.CreateSubtreeFromUpstreamRepository(upstream, commit, upstreamPath, "refs/heads/main", "parent/vendor/")
+				require.Nil(t, err)
+				info, err := downstream.GetCommitInfo(commit)
+				require.Nil(t, err)
+				imported, err := downstream.GetPathIDInTree(info.TreeID, "parent/vendor")
+				require.Nil(t, err)
+				assert.Equal(t, subtree, imported)
+				unchanged, err := downstream.GetPathIDInTree(info.TreeID, "parent/vendor-other")
+				require.Nil(t, err)
+				assert.Equal(t, localTree, unchanged)
+				for _, prefix := range []string{"", "parent/"} {
+					for name, entry := range map[string]string{
+						"local.sh": fmt.Sprintf("100755 blob %s", localScript),
+						"link":     fmt.Sprintf("120000 blob %s", localLink),
+					} {
+						actual, err := downstream.executor("ls-tree", "-z", info.TreeID.String(), "--", prefix+name).executeString()
+						require.Nil(t, err)
+						assert.Equal(t, entry+"\t"+prefix+name+"\x00", actual)
+					}
+				}
+				contents, err := downstream.ReadBlob(script)
+				require.Nil(t, err)
+				assert.Equal(t, "#!/bin/sh\necho upstream\n", string(contents))
+			})
+		}
+	}
+}
+
 func TestCreateSubtreeFromUpstreamRepository(t *testing.T) {
 	t.Run("subtree into HEAD", func(t *testing.T) {
 		tmpDir1 := t.TempDir()
@@ -878,6 +948,14 @@ func TestCreateSubtreeFromUpstreamRepository(t *testing.T) {
 			},
 			"empty localPath": {
 				err: ErrCannotCreateSubtreeIntoRootTree,
+			},
+			"root localPath": {
+				localPath: "/",
+				err:       ErrCannotCreateSubtreeIntoRootTree,
+			},
+			"dot localPath": {
+				localPath: ".",
+				err:       ErrCannotCreateSubtreeIntoRootTree,
 			},
 		}
 
