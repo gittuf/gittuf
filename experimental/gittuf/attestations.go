@@ -30,8 +30,9 @@ import (
 )
 
 var (
-	ErrNotSigningKey = errors.New("expected signing key")
-	ErrNoGitHubToken = errors.New("authentication token for GitHub API not provided")
+	ErrNotSigningKey      = errors.New("expected signing key")
+	ErrNoSignatureFromKey = errors.New("reference authorization has no signature from the specified key")
+	ErrNoGitHubToken      = errors.New("authentication token for GitHub API not provided")
 )
 
 // ApplyAttestations records the state of the attestations reference and syncs
@@ -245,6 +246,11 @@ func (r *Repository) RemoveReferenceAuthorization(ctx context.Context, signer ss
 		if signature.KeyID != keyID {
 			newSignatures = append(newSignatures, signature)
 		}
+	}
+
+	if len(newSignatures) == len(env.Signatures) {
+		// The key never signed this authorization, there is nothing to revoke
+		return fmt.Errorf("%w: '%s'", ErrNoSignatureFromKey, keyID)
 	}
 
 	if len(newSignatures) == 0 {
