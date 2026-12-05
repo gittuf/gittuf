@@ -5,6 +5,7 @@ package version //nolint:revive
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/gittuf/gittuf/internal/dev"
 	"github.com/gittuf/gittuf/internal/version"
@@ -16,11 +17,8 @@ type options struct{}
 func (o *options) AddFlags(_ *cobra.Command) {}
 
 func (o *options) Run(cmd *cobra.Command, _ []string) error {
-	v := version.GetVersion()
-	if v[0] == 'v' {
-		v = v[1:]
-	}
 	stdOut := cmd.OutOrStdout()
+	v := strings.TrimPrefix(version.GetVersion(), "v")
 	if _, err := fmt.Fprintf(stdOut, "gittuf version %s\n", v); err != nil {
 		return err
 	}
