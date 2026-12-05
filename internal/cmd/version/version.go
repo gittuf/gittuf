@@ -18,7 +18,8 @@ func (o *options) AddFlags(_ *cobra.Command) {}
 
 func (o *options) Run(cmd *cobra.Command, _ []string) error {
 	stdOut := cmd.OutOrStdout()
-	if _, err := fmt.Fprintf(stdOut, "gittuf version %s\n", formatVersion(version.GetVersion())); err != nil {
+	v := strings.TrimPrefix(version.GetVersion(), "v")
+	if _, err := fmt.Fprintf(stdOut, "gittuf version %s\n", v); err != nil {
 		return err
 	}
 
@@ -29,12 +30,6 @@ func (o *options) Run(cmd *cobra.Command, _ []string) error {
 	}
 
 	return nil
-}
-
-// formatVersion strips the leading "v" from a version string, if present. It
-// must not panic on an empty or short string.
-func formatVersion(v string) string {
-	return strings.TrimPrefix(v, "v")
 }
 
 func New() *cobra.Command {

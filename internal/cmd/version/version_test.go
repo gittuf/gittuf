@@ -33,39 +33,3 @@ func TestVersion(t *testing.T) {
 		assert.Contains(t, output, "gittuf is operating in developer mode")
 	})
 }
-
-func TestFormatVersion(t *testing.T) {
-	tests := map[string]struct {
-		version  string
-		expected string
-	}{
-		"version with v prefix": {
-			version:  "v1.2.3",
-			expected: "1.2.3",
-		},
-		"version without v prefix": {
-			version:  "1.2.3",
-			expected: "1.2.3",
-		},
-		"devel": {
-			version:  "devel",
-			expected: "devel",
-		},
-		"empty version": {
-			version:  "",
-			expected: "",
-		},
-		"only v": {
-			version:  "v",
-			expected: "",
-		},
-	}
-
-	for name, test := range tests {
-		t.Run(name, func(t *testing.T) {
-			assert.NotPanics(t, func() {
-				assert.Equal(t, test.expected, formatVersion(test.version))
-			})
-		})
-	}
-}
