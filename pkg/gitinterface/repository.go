@@ -325,7 +325,12 @@ func (e *executor) execute() (io.Reader, io.Reader, error) {
 	}
 	e.r.gitInvocations.Add(1)
 
-	cmd := exec.Command(binary, e.args...) //nolint:gosec
+	// GIT_GRAFT_FILE=/dev/null below makes Git print its "info/grafts is
+	// deprecated" advice on stderr, which would end up in our error messages.
+	// Silence it here instead of in e.args, so errors show the original command.
+	args := append([]string{"-c", "advice.graftFileDeprecated=false"}, e.args...)
+
+	cmd := exec.Command(binary, args...) //nolint:gosec
 	cmd.Env = e.env
 	cmd.Env = append(cmd.Env, "LC_ALL=C")                 // force git to the C (and thus english) locale
 	cmd.Env = append(cmd.Env, "GIT_NO_REPLACE_OBJECTS=1") // ignore refs/replace/ so verification reads reflect the true objects, matching the replace-blind go-git reads
