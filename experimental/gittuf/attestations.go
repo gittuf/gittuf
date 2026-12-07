@@ -191,7 +191,10 @@ func (r *Repository) AddReferenceAuthorization(ctx context.Context, signer sslib
 
 // RemoveReferenceAuthorization removes a previously issued authorization for
 // the specified parameters. The issuer of the authorization is identified using
-// their key.
+// their key. If no such authorization exists, authorizations.ErrAuthorizationNotFound
+// is returned. If the authorization exists but has no signature from the
+// specified key, ErrNoSignatureFromKey is returned. In both cases, the
+// attestations reference and the RSL are left unchanged.
 func (r *Repository) RemoveReferenceAuthorization(ctx context.Context, signer sslibdsse.SignerVerifier, targetRef, fromID, toID string, signCommit bool, opts ...attestopts.Option) error {
 	if signCommit {
 		slog.Debug("Checking if Git signing is configured...")
@@ -231,10 +234,8 @@ func (r *Repository) RemoveReferenceAuthorization(ctx context.Context, signer ss
 	slog.Debug("Loading reference authorization...")
 	env, err := allAttestations.GetReferenceAuthorizationFor(r.r, targetRef, fromID, toID)
 	if err != nil {
-		if errors.Is(err, authorizations.ErrAuthorizationNotFound) {
-			// No reference authorization at all
-			return nil
-		}
+		// This includes authorizations.ErrAuthorizationNotFound, there is no
+		// reference authorization to revoke
 		return err
 	}
 
