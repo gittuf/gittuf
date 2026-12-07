@@ -24,7 +24,8 @@ on:
       - "**.md"
   schedule:
     - cron: '28 17 * * 6'
-permissions: read-all
+permissions:
+  contents: read
 jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
