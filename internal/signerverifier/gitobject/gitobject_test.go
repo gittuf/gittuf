@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
+	"github.com/gittuf/gittuf/internal/common"
 	"github.com/gittuf/gittuf/internal/signerverifier/gpg"
 	"github.com/gittuf/gittuf/internal/signerverifier/sigstore"
 	"github.com/gittuf/gittuf/internal/signerverifier/ssh"
@@ -33,26 +34,47 @@ func TestVerify(t *testing.T) {
 
 	treeBuilder := gitinterface.NewTreeBuilder(repo)
 	emptyTreeHash, err := treeBuilder.WriteTreeFromEntries(nil)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	commitID, err := repo.CommitUsingSpecificKey(emptyTreeHash, "refs/heads/main", "Signed commit\n", artifacts.SSHED25519Private)
-	require.Nil(t, err)
+	require.NoError(t, err)
+
+	pqcCommitID, err := repo.CommitUsingSpecificKey(emptyTreeHash, "refs/heads/main", "Signed PQC commit\n", artifacts.SSHMLDSAPrivate)
+	require.NoError(t, err)
 
 	payload, signature, err := repo.GetObjectSignature(commitID)
-	require.Nil(t, err)
+	require.NoError(t, err)
+
+	pqcPayload, pqcSignature, err := repo.GetObjectSignature(pqcCommitID)
+	require.NoError(t, err)
 
 	sshKey := loadSSHKey(t, tmpDir, "right-key.pub", artifacts.SSHED25519PublicSSH)
+	pqcSSHKey := loadSSHKey(t, tmpDir, "right-pqc-key.pub", artifacts.SSHMLDSAPublicSSH)
 	wrongKey := loadSSHKey(t, tmpDir, "wrong-key.pub", artifacts.SSHRSAPublicSSH)
 
 	t.Run("correct key", func(t *testing.T) {
 		t.Parallel()
 		err := Verify(context.Background(), sshKey, payload, signature)
-		assert.Nil(t, err)
+		assert.NoError(t, err)
+	})
+
+	t.Run("correct PQC key", func(t *testing.T) {
+		common.CheckPQCSupport(t)
+		t.Parallel()
+		err := Verify(context.Background(), pqcSSHKey, pqcPayload, pqcSignature)
+		assert.NoError(t, err)
 	})
 
 	t.Run("wrong key", func(t *testing.T) {
 		t.Parallel()
 		err := Verify(context.Background(), wrongKey, payload, signature)
+		assert.ErrorIs(t, err, ErrIncorrectVerificationKey)
+	})
+
+	t.Run("wrong key for PQC commit", func(t *testing.T) {
+		common.CheckPQCSupport(t)
+		t.Parallel()
+		err := Verify(context.Background(), wrongKey, pqcPayload, pqcSignature)
 		assert.ErrorIs(t, err, ErrIncorrectVerificationKey)
 	})
 
@@ -85,13 +107,13 @@ func TestVerifyGPG(t *testing.T) {
 	commitID := createGPGSignedCommit(t, repo)
 
 	payload, signature, err := repo.GetObjectSignature(commitID)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	gpgKey, err := gpg.LoadGPGKeyFromBytes(artifacts.GPGKey1Public)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	wrongGPGKey, err := gpg.LoadGPGKeyFromBytes(artifacts.GPGKey2Public)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	sshKeyDir := t.TempDir()
 	sshKey := loadSSHKey(t, sshKeyDir, "ssh.pub", artifacts.SSHED25519PublicSSH)
@@ -99,7 +121,7 @@ func TestVerifyGPG(t *testing.T) {
 	t.Run("correct gpg key", func(t *testing.T) {
 		t.Parallel()
 		err := Verify(context.Background(), gpgKey, payload, signature)
-		assert.Nil(t, err)
+		assert.NoError(t, err)
 	})
 
 	t.Run("wrong gpg key", func(t *testing.T) {
@@ -122,13 +144,13 @@ func TestVerifyWithRekorURL(t *testing.T) {
 
 	treeBuilder := gitinterface.NewTreeBuilder(repo)
 	emptyTreeHash, err := treeBuilder.WriteTreeFromEntries(nil)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	commitID, err := repo.CommitUsingSpecificKey(emptyTreeHash, "refs/heads/main", "Signed commit\n", artifacts.SSHED25519Private)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	payload, signature, err := repo.GetObjectSignature(commitID)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	sshKeyDir := t.TempDir()
 	sshKey := loadSSHKey(t, sshKeyDir, "ssh.pub", artifacts.SSHED25519PublicSSH)
@@ -139,7 +161,7 @@ func TestVerifyWithRekorURL(t *testing.T) {
 	t.Run("ssh verify with custom rekor url option", func(t *testing.T) {
 		t.Parallel()
 		err := Verify(context.Background(), sshKey, payload, signature, WithRekorURL("https://rekor.example.test"))
-		assert.Nil(t, err)
+		assert.NoError(t, err)
 	})
 }
 
@@ -150,7 +172,7 @@ func createGPGSignedCommit(t *testing.T, repo *gitinterface.Repository) githash.
 	t.Helper()
 
 	goGitRepo, err := repo.GetGoGitRepository()
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	testCommit := &object.Commit{
 		Author: object.Signature{
@@ -171,10 +193,10 @@ func createGPGSignedCommit(t *testing.T, repo *gitinterface.Repository) githash.
 	require.Nil(t, testCommit.EncodeWithoutSignature(commitEncoded))
 
 	r, err := commitEncoded.Reader()
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	keyring, err := openpgp.ReadArmoredKeyRing(bytes.NewReader(artifacts.GPGKey1Private))
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	sig := new(strings.Builder)
 	require.Nil(t, openpgp.ArmoredDetachSign(sig, keyring[0], r, nil))
@@ -184,10 +206,10 @@ func createGPGSignedCommit(t *testing.T, repo *gitinterface.Repository) githash.
 	require.Nil(t, testCommit.Encode(commitEncoded))
 
 	commitID, err := goGitRepo.Storer.SetEncodedObject(commitEncoded)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	hash, err := gitinterface.NewHash(commitID.String())
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	return hash
 }
@@ -200,7 +222,7 @@ func TestVerifySigstore(t *testing.T) {
 	commitID := createSigstoreSignedCommit(t, repo)
 
 	payload, signature, err := repo.GetObjectSignature(commitID)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	sigstoreKey := &signerverifier.SSLibKey{
 		KeyID:   "aditya@saky.in::https://github.com/login/oauth",
@@ -276,7 +298,7 @@ func createSigstoreSignedCommit(t *testing.T, repo *gitinterface.Repository) git
 	t.Helper()
 
 	goGitRepo, err := repo.GetGoGitRepository()
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	testCommit := &object.Commit{
 		Author: object.Signature{
@@ -326,10 +348,10 @@ oYBpMWLgg6AUzpxx9mITZ2EKr4c=
 	require.Nil(t, testCommit.Encode(commitEncoded))
 
 	commitID, err := goGitRepo.Storer.SetEncodedObject(commitEncoded)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	hash, err := gitinterface.NewHash(commitID.String())
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	return hash
 }
@@ -339,6 +361,6 @@ func loadSSHKey(t *testing.T, dir, name string, contents []byte) *signerverifier
 	keyPath := filepath.Join(dir, name)
 	require.NoError(t, os.WriteFile(keyPath, contents, 0o600))
 	key, err := ssh.NewKeyFromFile(keyPath)
-	require.Nil(t, err)
+	require.NoError(t, err)
 	return key
 }

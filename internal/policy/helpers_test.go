@@ -27,6 +27,8 @@ var (
 	testCtx                    = context.Background()
 	rootKeyBytes               = artifacts.SSHRSAPrivate
 	rootPubKeyBytes            = artifacts.SSHRSAPublicSSH
+	rootPQCKeyBytes            = artifacts.SSHMLDSAPrivate
+	rootPQCPubKeyBytes         = artifacts.SSHMLDSAPublicSSH
 	targets1KeyBytes           = artifacts.SSHECDSAPrivate
 	targets1PubKeyBytes        = artifacts.SSHECDSAPublicSSH
 	targets2KeyBytes           = artifacts.SSHED25519Private

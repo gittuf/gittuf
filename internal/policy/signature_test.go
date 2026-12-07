@@ -6,6 +6,7 @@ package policy
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/gittuf/gittuf/internal/common"
@@ -42,6 +43,9 @@ func TestSignatureVerifier(t *testing.T) {
 	rootPubKeyR := rootSigner.MetadataKey()
 	rootPubKey := tufv01.NewKeyFromSSLibKey(rootPubKeyR)
 
+	rootPQCSigner := setupSSHKeysForSigning(t, rootPQCKeyBytes, rootPQCPubKeyBytes)
+	rootPQCPubKey := tufv01.NewKeyFromSSLibKey(ssh.NewKeyFromBytes(t, rootPQCPubKeyBytes))
+
 	targetsSigner := setupSSHKeysForSigning(t, targets1KeyBytes, targets1PubKeyBytes)
 	targetsPubKeyR := targetsSigner.MetadataKey()
 	targetsPubKey := tufv01.NewKeyFromSSLibKey(targetsPubKeyR)
@@ -49,6 +53,9 @@ func TestSignatureVerifier(t *testing.T) {
 	commitIDs := common.AddNTestCommitsToSpecifiedRef(t, repo, "refs/heads/main", 1, gpgKeyBytes)
 	commitID := commitIDs[0]
 	tagID := common.CreateTestSignedTag(t, repo, "test-tag", commitID, gpgKeyBytes)
+
+	commitIDs = common.AddNTestCommitsToSpecifiedRef(t, repo, "refs/heads/main", 1, rootPQCKeyBytes)
+	pqcCommitID := commitIDs[0]
 
 	attestation, err := dsse.CreateEnvelope(nil)
 	if err != nil {
@@ -77,6 +84,15 @@ func TestSignatureVerifier(t *testing.T) {
 		t.Fatal(err)
 	}
 	attestationWithTwoSigs, err = dsse.SignEnvelope(testCtx, attestationWithTwoSigs, targetsSigner)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	pqcAttestation, err := dsse.CreateEnvelope(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pqcAttestation, err = dsse.SignEnvelope(testCtx, pqcAttestation, rootPQCSigner)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,9 +177,43 @@ func TestSignatureVerifier(t *testing.T) {
 			gitObjectID: tagID,
 			attestation: attestationWithTwoSigs,
 		},
+		"PQC, commit, no attestation, valid key, threshold 1": {
+			principals:  []tuf.Principal{rootPQCPubKey},
+			threshold:   1,
+			gitObjectID: pqcCommitID,
+		},
+		"PQC, commit, no attestation, valid key, threshold 2": {
+			principals:    []tuf.Principal{rootPQCPubKey, gpgKey},
+			threshold:     2,
+			gitObjectID:   pqcCommitID,
+			expectedError: ErrVerifierConditionsUnmet,
+		},
+		"PQC, commit, attestation, valid key, threshold 1": {
+			principals:  []tuf.Principal{rootPQCPubKey},
+			threshold:   1,
+			gitObjectID: pqcCommitID,
+			attestation: pqcAttestation,
+		},
+		"PQC, commit, attestation, valid keys, threshold 2": {
+			principals:  []tuf.Principal{rootPQCPubKey, gpgKey},
+			threshold:   2,
+			gitObjectID: commitID,
+			attestation: pqcAttestation,
+		},
+		"PQC, commit, attestation, valid keys, threshold 3": {
+			principals:    []tuf.Principal{rootPQCPubKey, gpgKey, targetsPubKey},
+			threshold:     3,
+			gitObjectID:   commitID,
+			attestation:   pqcAttestation,
+			expectedError: ErrVerifierConditionsUnmet,
+		},
 	}
 
 	for name, test := range tests {
+		if strings.Contains(name, "PQC") {
+			common.CheckPQCSupport(t)
+		}
+
 		verifier := &SignatureVerifier{
 			repository: repo,
 			name:       "test-verifier",

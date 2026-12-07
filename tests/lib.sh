@@ -7,13 +7,13 @@ init_git_repo(){
     mkdir {keys,repo}
 
     cd keys
-    ssh-keygen -q -t ecdsa -N "" -f root
-    ssh-keygen -q -t ecdsa -N "" -f targets
-    ssh-keygen -q -t ecdsa -N "" -f unauthorized
+    ssh-keygen -q -t mldsa44-ed25519 -N "" -f root
+    ssh-keygen -q -t mldsa44-ed25519 -N "" -f targets
+    ssh-keygen -q -t mldsa44-ed25519 -N "" -f unauthorized
 
     local NUM_USRS=${1:-1}
     for ((i=1; i<=NUM_USRS; i++)); do
-        ssh-keygen -q -t ecdsa -N "" -f "authorized$i"
+        ssh-keygen -q -t mldsa44-ed25519 -N "" -f "authorized$i"
     done
 
     cd ../repo

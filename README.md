@@ -26,6 +26,9 @@ gittuf in addition to existing repository security mechanisms you may already be
 using (e.g., forge security policies). We're actively seeking feedback from
 users, please open an issue with any suggestions or bugs you encounter!
 
+gittuf supports post-quantum cryptography, see our [PQC documentation] for more
+information!
+
 ## Installation, Get Started, Get Involved
 
 Take a look at the [get started guide] to learn how to install and try gittuf
@@ -39,3 +42,4 @@ addition, you can join the gittuf channel on the [OpenSSF Slack] and say hello!
 [Supply Chain Integrity Working Group]: https://github.com/ossf/wg-supply-chain-integrity
 [get started guide]: /docs/get-started.md
 [OpenSSF Slack]: https://slack.openssf.org/
+[PQC documentation]: https://gittuf.dev/documentation/consumers/pqc
