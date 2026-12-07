@@ -9,6 +9,7 @@ import (
 	"strconv"
 )
 
+// ObjectType identifies the type of a Git object.
 type ObjectType uint
 
 const (
@@ -27,6 +28,9 @@ func (r *Repository) HasObject(objectID Hash) bool {
 	return err == nil
 }
 
+// GetObjectType returns the type of the object with the specified Git ID.
+// ErrInvalidObjectType is returned if Git reports a type that is not a blob,
+// tree, commit, or tag.
 func (r *Repository) GetObjectType(objectID Hash) (ObjectType, error) {
 	objType, err := r.executor("cat-file", "-t", objectID.String()).executeString()
 	if err != nil {

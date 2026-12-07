@@ -13,18 +13,27 @@ import (
 
 const DefaultRemoteName = "origin"
 
+// FetchOptions holds optional settings for fetch operations. Use FetchOption
+// functions such as WithFetchDepth to set them.
 type FetchOptions struct {
 	Depth int
 }
 
+// FetchOption is a functional option that modifies FetchOptions.
 type FetchOption func(*FetchOptions)
 
+// WithFetchDepth limits a fetch to the specified number of commits from the
+// tip of each fetched ref, like `git fetch --depth`. A depth of 0 applies no
+// limit.
 func WithFetchDepth(depth int) FetchOption {
 	return func(o *FetchOptions) {
 		o.Depth = depth
 	}
 }
 
+// PushRefSpec pushes the specified refspecs to the remote. The refspecs are
+// passed to `git push` as is, so callers are responsible for constructing them.
+// For pushing refs by name, see Push.
 func (r *Repository) PushRefSpec(remoteName string, refSpecs []string) error {
 	args := []string{"push", remoteName}
 	args = append(args, refSpecs...)
@@ -37,6 +46,9 @@ func (r *Repository) PushRefSpec(remoteName string, refSpecs []string) error {
 	return nil
 }
 
+// Push pushes each of the specified refs to the ref of the same name on the
+// remote. Short ref names are expanded using AbsoluteReference. The push is
+// not forced, so the remote rejects updates that are not fast-forwards.
 func (r *Repository) Push(remoteName string, refs []string) error {
 	refSpecs := make([]string, 0, len(refs))
 	for _, ref := range refs {
@@ -50,6 +62,9 @@ func (r *Repository) Push(remoteName string, refs []string) error {
 	return r.PushRefSpec(remoteName, refSpecs)
 }
 
+// FetchRefSpec fetches the specified refspecs from the remote. The refspecs are
+// passed to `git fetch` as is, so callers are responsible for constructing
+// them. For fetching refs by name, see Fetch.
 func (r *Repository) FetchRefSpec(remoteName string, refSpecs []string, opts ...FetchOption) error {
 	options := &FetchOptions{}
 	for _, fn := range opts {
@@ -73,6 +88,11 @@ func (r *Repository) FetchRefSpec(remoteName string, refSpecs []string, opts ...
 	return nil
 }
 
+// Fetch fetches each of the specified refs from the remote and writes them to
+// the local ref of the same name, not to the remote-tracking namespace
+// (`refs/remotes/<remote>/`). When fastForwardOnly is false, the local refs are
+// force updated to match the remote. Tags are always fetched as fast-forward
+// only.
 func (r *Repository) Fetch(remoteName string, refs []string, fastForwardOnly bool, opts ...FetchOption) error {
 	refSpecs := make([]string, 0, len(refs))
 	for _, ref := range refs {
@@ -86,6 +106,9 @@ func (r *Repository) Fetch(remoteName string, refs []string, fastForwardOnly boo
 	return r.FetchRefSpec(remoteName, refSpecs, opts...)
 }
 
+// FetchObject fetches the object with the specified Git ID from the remote,
+// along with any objects reachable from it that are missing locally. No local
+// refs are updated.
 func (r *Repository) FetchObject(remoteName string, objectID Hash) error {
 	args := []string{"fetch", remoteName, objectID.String()}
 	_, err := r.executor(args...).executeString()
@@ -96,6 +119,12 @@ func (r *Repository) FetchObject(remoteName string, objectID Hash) error {
 	return nil
 }
 
+// CloneAndFetchRepository clones the repository at remoteURL into dir and then
+// fetches the specified refs from it, writing them to local refs of the same
+// name (see Fetch). If initialBranch is set, with or without the `refs/heads/`
+// prefix, it is passed to `git clone --branch`. If bare is true, a bare clone
+// is created. An error is returned if the cloned repository uses a
+// compatibility object format.
 func CloneAndFetchRepository(remoteURL, dir, initialBranch string, refs []string, bare bool) (*Repository, error) {
 	if dir == "" {
 		return nil, fmt.Errorf("target directory must be specified")
@@ -135,6 +164,8 @@ func CloneAndFetchRepository(remoteURL, dir, initialBranch string, refs []string
 	return repo, repo.Fetch(DefaultRemoteName, refs, true)
 }
 
+// CreateRemote adds a remote with the specified name and URL to the
+// repository's configuration.
 func (r *Repository) CreateRemote(remoteName, remoteURL string) error {
 	_, err := r.executor("remote", "add", remoteName, remoteURL).executeString()
 	if err != nil {
