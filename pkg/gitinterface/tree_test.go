@@ -575,7 +575,12 @@ func TestCreateSubtreeFromUpstreamRepositoryPreservesModes(t *testing.T) {
 				require.Nil(t, err)
 				localLink, err := downstream.WriteBlob([]byte("local.sh"))
 				require.Nil(t, err)
+				// A submodule's commit need not exist in the superproject's object store.
+				submoduleCommit, err := NewHash("1111111111111111111111111111111111111111")
+				require.Nil(t, err)
+				require.False(t, downstream.HasObject(submoduleCommit))
 				localEntries := fmt.Sprintf("100755 blob %s\tlocal.sh\x00120000 blob %s\tlink\x00", localScript, localLink)
+				localEntries += fmt.Sprintf("160000 commit %s\tsub-dir\x00", submoduleCommit)
 				localTree := writeTree(downstream, localEntries)
 				parent := writeTree(downstream, localEntries+fmt.Sprintf("040000 tree %s\tvendor\x00040000 tree %s\tvendor-other\x00", localTree, localTree))
 				root = writeTree(downstream, localEntries+fmt.Sprintf("040000 tree %s\tparent\x00", parent))
@@ -584,6 +589,7 @@ func TestCreateSubtreeFromUpstreamRepositoryPreservesModes(t *testing.T) {
 
 				commit, err = downstream.CreateSubtreeFromUpstreamRepository(upstream, commit, upstreamPath, "refs/heads/main", "parent/vendor/")
 				require.Nil(t, err)
+				assert.False(t, downstream.HasObject(submoduleCommit))
 				info, err := downstream.GetCommitInfo(commit)
 				require.Nil(t, err)
 				imported, err := downstream.GetPathIDInTree(info.TreeID, "parent/vendor")
@@ -596,6 +602,7 @@ func TestCreateSubtreeFromUpstreamRepositoryPreservesModes(t *testing.T) {
 					for name, entry := range map[string]string{
 						"local.sh": fmt.Sprintf("100755 blob %s", localScript),
 						"link":     fmt.Sprintf("120000 blob %s", localLink),
+						"sub-dir":  fmt.Sprintf("160000 commit %s", submoduleCommit),
 					} {
 						actual, err := downstream.executor("ls-tree", "-z", info.TreeID.String(), "--", prefix+name).executeString()
 						require.Nil(t, err)
