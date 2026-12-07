@@ -29,3 +29,11 @@ body:
       options:
         - label: I agree to follow this project's Code of Conduct
           required: true
+  - type: checkboxes
+    id: ai-usage
+    attributes:
+      label: AI Usage
+      description: Please select how you have used AI in any form when creating, writing, or identifying this issue.
+      options:
+        - label: I did not use generative AI at all in identifying this issue or making the description of this issue.
+        - label: I did use generative AI in some form in identifying this issue. I have described my use of AI in the issue text, and I attest I did not use AI in writing this issue description.
