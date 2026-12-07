@@ -22,6 +22,7 @@ import (
 	sslibdsse "github.com/gittuf/gittuf/internal/third_party/go-securesystemslib/dsse"
 	"github.com/gittuf/gittuf/internal/tuf"
 	tufv01 "github.com/gittuf/gittuf/internal/tuf/v01"
+	tufv02 "github.com/gittuf/gittuf/internal/tuf/v02"
 	"github.com/gittuf/gittuf/pkg/githash"
 	"github.com/gittuf/gittuf/pkg/gitinterface"
 	"github.com/gittuf/gittuf/pkg/rsl"
@@ -4208,6 +4209,44 @@ func TestStateVerifyNewState(t *testing.T) {
 		err = newPolicy.VerifyNewState(testCtx, oldPolicy)
 		assert.ErrorIs(t, err, ErrMetadataRollbackDetected)
 	})
+}
+
+func TestVerifyNewStateMetadataRejectsPrimaryTargetsRollback(t *testing.T) {
+	t.Parallel()
+
+	currentState := createTestStateWithPolicy(t)
+	newState := createTestStateWithPolicy(t)
+
+	// Retrieve the new policy's primary rule-file metadata.
+	newTargetsMetadata, err := newState.Metadata.GetTargetsMetadata(TargetsRoleName, false)
+	if err != nil {
+		t.Fatalf("get new targets metadata: %v", err)
+	}
+
+	versionedTargetsMetadata, ok := newTargetsMetadata.(*tufv02.TargetsMetadata)
+	if !ok {
+		t.Fatalf("expected *tufv02.TargetsMetadata, got %T", newTargetsMetadata)
+	}
+
+	// Simulate a rollback by lowering the new rule file's version.
+	versionedTargetsMetadata.Version = 0
+
+	// Store the modified metadata in a new envelope.
+	targetsEnvelope, err := dsse.CreateEnvelope(versionedTargetsMetadata)
+	if err != nil {
+		t.Fatalf("create modified targets envelope: %v", err)
+	}
+	newState.Metadata.TargetsEnvelope = targetsEnvelope
+
+	// The root versions are unchanged, so the primary rule-file
+	// rollback should be the reason verification fails.
+	err = currentState.Metadata.VerifyNewStateMetadata(testCtx, newState.Metadata)
+
+	if err == nil {
+		t.Fatal("expected metadata rollback error, got nil")
+	}
+	assert.ErrorIs(t, err, ErrMetadataRollbackDetected)
+	assert.Contains(t, err.Error(), "primary rule file version")
 }
 
 func getPropagationDirectivesForNetworkRepository(t *testing.T, rootMetadata tuf.RootMetadata) []tuf.PropagationDirective {
