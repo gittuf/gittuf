@@ -4,6 +4,9 @@
 package propagation
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/gittuf/gittuf/internal/tuf"
@@ -11,7 +14,73 @@ import (
 	"github.com/gittuf/gittuf/pkg/gitinterface"
 	"github.com/gittuf/gittuf/pkg/rsl"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
+
+func TestPropagateChangesRemovesDeletedFiles(t *testing.T) {
+	for _, bare := range []bool{true, false} {
+		for _, empty := range []bool{false, true} {
+			t.Run(fmt.Sprintf("bare=%t/empty=%t", bare, empty), func(t *testing.T) {
+				upstream := gitinterface.CreateTestGitRepository(t, t.TempDir(), true)
+				worktree := t.TempDir()
+				downstream := gitinterface.CreateTestGitRepository(t, worktree, bare)
+				blob, err := upstream.WriteBlob([]byte("content\n"))
+				require.Nil(t, err)
+				commitUpstream := func(entries []gitinterface.TreeEntry) {
+					t.Helper()
+					tree, err := gitinterface.NewTreeBuilder(upstream).WriteTreeFromEntries(entries)
+					require.Nil(t, err)
+					commit, err := upstream.Commit(tree, "refs/heads/main", "Update upstream\n", false)
+					require.Nil(t, err)
+					require.Nil(t, rsl.NewReferenceEntry("refs/heads/main", commit).Commit(upstream, false))
+				}
+				commitUpstream([]gitinterface.TreeEntry{
+					gitinterface.NewEntryBlob("obsolete.txt", blob),
+					gitinterface.NewEntryBlob("keep.txt", blob),
+				})
+				tree, err := downstream.EmptyTree()
+				require.Nil(t, err)
+				_, err = downstream.Commit(tree, "refs/heads/main", "Initial downstream\n", false)
+				require.Nil(t, err)
+				directives := []tuf.PropagationDirective{tufv01.NewPropagationDirective("test", "upstream", "refs/heads/main", "", "refs/heads/main", "vendor")}
+				require.Nil(t, PropagateChangesFromUpstreamRepository(downstream, upstream, directives, false))
+				if !bare {
+					require.FileExists(t, filepath.Join(worktree, "vendor", "obsolete.txt"))
+					require.Nil(t, os.WriteFile(filepath.Join(worktree, "vendor", "notes.txt"), []byte("local notes\n"), 0o600))
+				}
+
+				if empty {
+					commitUpstream(nil)
+				} else {
+					commitUpstream([]gitinterface.TreeEntry{gitinterface.NewEntryBlob("keep.txt", blob)})
+				}
+				require.Nil(t, PropagateChangesFromUpstreamRepository(downstream, upstream, directives, false))
+				commit, err := downstream.GetReference("refs/heads/main")
+				require.Nil(t, err)
+				entry, _, err := rsl.GetLatestReferenceUpdaterEntry(downstream, rsl.ForReference("refs/heads/main"))
+				require.Nil(t, err)
+				assert.Equal(t, commit, entry.GetTargetID())
+				info, err := downstream.GetCommitInfo(commit)
+				require.Nil(t, err)
+				_, err = downstream.GetPathIDInTree(info.TreeID, "vendor/obsolete.txt")
+				assert.ErrorIs(t, err, gitinterface.ErrTreeDoesNotHavePath)
+				if !bare {
+					assert.NoFileExists(t, filepath.Join(worktree, "vendor", "obsolete.txt"))
+					if empty {
+						assert.NoFileExists(t, filepath.Join(worktree, "vendor", "keep.txt"))
+					} else {
+						contents, err := os.ReadFile(filepath.Join(worktree, "vendor", "keep.txt"))
+						require.Nil(t, err)
+						assert.Equal(t, "content\n", string(contents))
+					}
+					contents, err := os.ReadFile(filepath.Join(worktree, "vendor", "notes.txt"))
+					require.Nil(t, err)
+					assert.Equal(t, "local notes\n", string(contents))
+				}
+			})
+		}
+	}
+}
 
 func TestPropagateChangesFromUpstreamRepository(t *testing.T) {
 	// Create upstreamRepo
