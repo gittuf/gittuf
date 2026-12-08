@@ -89,10 +89,12 @@ func (r *Repository) FetchRefSpec(remoteName string, refSpecs []string, opts ...
 }
 
 // Fetch fetches each of the specified refs from the remote and writes them to
-// the local ref of the same name, not to the remote-tracking namespace
-// (`refs/remotes/<remote>/`). When fastForwardOnly is false, the local refs are
-// force updated to match the remote. Tags are always fetched as fast-forward
-// only.
+// the local ref of the same name. If the remote's configured fetch refspec
+// also maps a ref to a remote-tracking ref (for example, `main` to
+// `refs/remotes/origin/main`), Git updates that remote-tracking ref as well.
+// When fastForwardOnly is false, the local refs are force updated to match the
+// remote. Tags are never force updated: if a local tag already exists and
+// points elsewhere, Git rejects the update.
 func (r *Repository) Fetch(remoteName string, refs []string, fastForwardOnly bool, opts ...FetchOption) error {
 	refSpecs := make([]string, 0, len(refs))
 	for _, ref := range refs {
@@ -107,8 +109,10 @@ func (r *Repository) Fetch(remoteName string, refs []string, fastForwardOnly boo
 }
 
 // FetchObject fetches the object with the specified Git ID from the remote,
-// along with any objects reachable from it that are missing locally. No local
-// refs are updated.
+// along with any objects reachable from it that are missing locally. It does
+// not name a destination ref, but Git's tag settings still apply: for example,
+// with `remote.<name>.tagOpt=--tags`, Git also fetches the remote's tags and
+// creates them locally.
 func (r *Repository) FetchObject(remoteName string, objectID Hash) error {
 	args := []string{"fetch", remoteName, objectID.String()}
 	_, err := r.executor(args...).executeString()
