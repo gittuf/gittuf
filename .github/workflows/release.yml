@@ -3,7 +3,8 @@ on:
   push:
     tags:
       - 'v*'
-permissions: read-all
+permissions:
+  contents: read
 jobs:
   release:
     runs-on: ubuntu-latest
