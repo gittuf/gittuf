@@ -534,3 +534,25 @@ func TestTrustKeyValidationStaysInline(t *testing.T) {
 	assert.Nil(t, typed.errorDialog)
 	assert.Equal(t, "Key input is required", typed.errorMsg)
 }
+
+func TestPolicyRuleThresholdValidationStaysInline(t *testing.T) {
+	for _, invalidThreshold := range []string{"", "0", "-1", "abc"} {
+		t.Run(invalidThreshold, func(t *testing.T) {
+			m := initialModel(context.Background(), &options{readOnly: false, targetRef: "policy"})
+			m.screen = screenPolicyAddRule
+			s := &m.policyRulesScreen
+			s.initRuleInputs()
+			s.inputs[0].SetValue("protect-main")
+			s.inputs[1].SetValue("git:refs/heads/main")
+			s.inputs[2].SetValue("key-id")
+			s.inputs[3].SetValue(invalidThreshold)
+			s.focusIndex = len(s.inputs) - 1
+
+			updated, _ := s.handlePolicyFormSubmit(&m)
+			typed := updated.(model)
+
+			assert.Nil(t, typed.errorDialog)
+			assert.Equal(t, "Threshold must be a positive integer", typed.errorMsg)
+		})
+	}
+}

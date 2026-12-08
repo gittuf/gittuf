@@ -249,3 +249,29 @@ func TestTrustGlobalRulesScreenViewRendering(t *testing.T) {
 		t.Errorf("expected title in edit form view, got %q", viewStr)
 	}
 }
+
+func TestTrustGlobalRuleThresholdValidationStaysInline(t *testing.T) {
+	for _, invalidThreshold := range []string{"", "0", "-1", "abc"} {
+		t.Run(invalidThreshold, func(t *testing.T) {
+			m := initialModel(context.Background(), &options{readOnly: false, targetRef: "policy"})
+			m.screen = screenTrustAddGlobalRule
+			s := &m.trustGlobalRulesScreen
+			s.initGlobalRuleInputs()
+			s.inputs[0].SetValue("threshold-rule")
+			s.inputs[1].SetValue(tuf.GlobalRuleThresholdType)
+			s.inputs[2].SetValue("refs/heads/main")
+			s.inputs[3].SetValue(invalidThreshold)
+			s.focusIndex = len(s.inputs) - 1
+
+			updated, _ := s.handleGlobalFormSubmit(&m)
+			typed := updated.(model)
+
+			if typed.errorDialog != nil {
+				t.Fatalf("expected inline error, got errorDialog: %v", typed.errorDialog)
+			}
+			if typed.errorMsg != "Threshold must be a positive integer" {
+				t.Errorf("expected threshold validation error, got %q", typed.errorMsg)
+			}
+		})
+	}
+}
