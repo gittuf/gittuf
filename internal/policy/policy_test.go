@@ -21,6 +21,7 @@ import (
 	sslibdsse "github.com/gittuf/gittuf/internal/third_party/go-securesystemslib/dsse"
 	"github.com/gittuf/gittuf/internal/tuf"
 	tufv01 "github.com/gittuf/gittuf/internal/tuf/v01"
+	"github.com/gittuf/gittuf/pkg/githash"
 	"github.com/gittuf/gittuf/pkg/gitinterface"
 	"github.com/gittuf/gittuf/pkg/rsl"
 	"github.com/stretchr/testify/assert"
@@ -721,7 +722,7 @@ func TestStateVerify(t *testing.T) {
 		require.Nil(t, err)
 		networkState.loadedEntry = latestNetworkEntry.(rsl.ReferenceUpdaterEntry)
 
-		err = propagation.PropagateChangesFromUpstreamRepository(networkRepository, controllerRepository, networkRootMetadata.GetPropagationDirectives(), false)
+		err = propagation.PropagateChangesFromUpstreamRepository(networkRepository, controllerRepository, getPropagationDirectivesForNetworkRepository(t, networkRootMetadata), false)
 		require.Nil(t, err)
 
 		latestEntry, err := rsl.GetLatestEntry(networkRepository)
@@ -796,6 +797,92 @@ func TestStateVerify(t *testing.T) {
 		require.Nil(t, err)
 
 		err = state.Verify(testCtx)
+		assert.ErrorIs(t, err, ErrControllerMetadataNotVerified)
+	})
+
+	setupPropagatedNetwork := func(t *testing.T) (*gitinterface.Repository, *gitinterface.Repository, string) {
+		t.Helper()
+		controllerRepository, networkRepository := createControllerAndNetworkRepositories(t)
+
+		networkState, err := LoadCurrentState(testCtx, networkRepository, PolicyRef)
+		require.NoError(t, err)
+		networkRootMetadata, err := networkState.GetRootMetadata(false)
+		require.NoError(t, err)
+
+		err = propagation.PropagateChangesFromUpstreamRepository(networkRepository, controllerRepository, getPropagationDirectivesForNetworkRepository(t, networkRootMetadata), false)
+		require.NoError(t, err)
+
+		return controllerRepository, networkRepository, networkRootMetadata.GetControllerRepositories()[0].GetLocation()
+	}
+
+	commitAndLoadPolicyState := func(t *testing.T, repo *gitinterface.Repository, state *State, msg string) *State {
+		t.Helper()
+		require.NoError(t, state.Commit(repo, msg, false, false))
+		policyStagingTip, err := repo.GetReference(PolicyStagingRef)
+		require.NoError(t, err)
+		require.NoError(t, repo.SetReference(PolicyRef, policyStagingTip))
+		require.NoError(t, rsl.NewReferenceEntry(PolicyRef, policyStagingTip).Commit(repo, false))
+
+		latestEntry, err := rsl.GetLatestEntry(repo)
+		require.NoError(t, err)
+		loaded, err := loadStateForEntry(repo, latestEntry.(rsl.ReferenceUpdaterEntry))
+		require.NoError(t, err)
+		return loaded
+	}
+
+	t.Run("unsuccessful verification when propagated controller metadata tree does not match upstream", func(t *testing.T) {
+		_, networkRepository, controllerLocation := setupPropagatedNetwork(t)
+
+		latestEntry, err := rsl.GetLatestEntry(networkRepository)
+		require.NoError(t, err)
+		state, err := loadStateForEntry(networkRepository, latestEntry.(rsl.ReferenceUpdaterEntry))
+		require.NoError(t, err)
+		require.NoError(t, state.Verify(testCtx))
+
+		// Replace the propagated controller subtree with different metadata while
+		// leaving the PropagationEntry pointing to the valid upstream entry.
+		controllerKey := fmt.Sprintf("controller-%s", base64.URLEncoding.EncodeToString([]byte(controllerLocation)))
+		state.ControllerMetadata[controllerKey] = createTestStateWithOnlyRoot(t).Metadata
+
+		tamperedState := commitAndLoadPolicyState(t, networkRepository, state, "Tamper propagated controller metadata\n")
+		err = tamperedState.Verify(testCtx)
+		assert.ErrorIs(t, err, ErrControllerMetadataNotVerified)
+	})
+
+	t.Run("unsuccessful verification when propagation entry references non-reference upstream entry", func(t *testing.T) {
+		controllerRepository, networkRepository, controllerLocation := setupPropagatedNetwork(t)
+
+		latestControllerEntry, err := rsl.GetLatestEntry(controllerRepository)
+		require.NoError(t, err)
+		require.NoError(t, rsl.NewAnnotationEntry([]githash.Hash{latestControllerEntry.GetID()}, false, "test annotation").Commit(controllerRepository, false))
+		annotationEntry, err := rsl.GetLatestEntry(controllerRepository)
+		require.NoError(t, err)
+
+		policyTip, err := networkRepository.GetReference(PolicyRef)
+		require.NoError(t, err)
+		require.NoError(t, rsl.NewPropagationEntry(PolicyRef, policyTip, controllerLocation, annotationEntry.GetID()).Commit(networkRepository, false))
+
+		latestEntry, err := rsl.GetLatestEntry(networkRepository)
+		require.NoError(t, err)
+		state, err := loadStateForEntry(networkRepository, latestEntry.(rsl.ReferenceUpdaterEntry))
+		require.NoError(t, err)
+
+		err = state.Verify(testCtx)
+		assert.ErrorIs(t, err, ErrControllerMetadataNotVerified)
+	})
+
+	t.Run("unsuccessful verification with unexpected controller metadata", func(t *testing.T) {
+		_, networkRepository, _ := setupPropagatedNetwork(t)
+
+		latestEntry, err := rsl.GetLatestEntry(networkRepository)
+		require.NoError(t, err)
+		state, err := loadStateForEntry(networkRepository, latestEntry.(rsl.ReferenceUpdaterEntry))
+		require.NoError(t, err)
+
+		state.ControllerMetadata["unexpected-controller"] = createTestStateWithOnlyRoot(t).Metadata
+		unexpectedState := commitAndLoadPolicyState(t, networkRepository, state, "Add unexpected controller metadata\n")
+
+		err = unexpectedState.Verify(testCtx)
 		assert.ErrorIs(t, err, ErrControllerMetadataNotVerified)
 	})
 }
