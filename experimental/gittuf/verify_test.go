@@ -19,6 +19,7 @@ import (
 	"github.com/gittuf/gittuf/pkg/gitinterface"
 	"github.com/gittuf/gittuf/pkg/rsl"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestVerifyRef(t *testing.T) {
@@ -141,6 +142,55 @@ func testVerifyRef(t *testing.T, objectFormat gitinterface.ObjectFormat) {
 	assert.ErrorIs(t, err, ErrRefStateDoesNotMatchRSL)
 	err = repo.VerifyRef(testCtx, refName, verifyopts.WithLatestOnly())
 	assert.ErrorIs(t, err, ErrRefStateDoesNotMatchRSL)
+}
+
+func TestVerifyRefTag(t *testing.T) {
+	t.Parallel()
+
+	tagRefName := "refs/tags/v1"
+
+	tagKinds := map[string]func(*testing.T, *Repository, githash.Hash) githash.Hash{
+		"annotated": func(t *testing.T, repo *Repository, target githash.Hash) githash.Hash {
+			t.Helper()
+			return common.CreateTestSignedTag(t, repo.r.Repository, "v1", target, gpgKeyBytes)
+		},
+		"lightweight": func(t *testing.T, repo *Repository, target githash.Hash) githash.Hash {
+			t.Helper()
+			require.NoError(t, repo.r.SetReference(tagRefName, target))
+			return target
+		},
+	}
+
+	for kind, createTag := range tagKinds {
+		t.Run(kind+"/tag moved and recorded again", func(t *testing.T) {
+			t.Parallel()
+
+			repo := createTestRepositoryWithPolicy(t, "")
+			commitIDs := common.AddNTestCommitsToSpecifiedRef(t, repo.r.Repository, "refs/heads/main", 2, gpgKeyBytes)
+
+			for _, commitID := range commitIDs {
+				entry := rsl.NewReferenceEntry(tagRefName, createTag(t, repo, commitID))
+				common.CreateTestRSLReferenceEntryCommit(t, repo.r, entry, gpgKeyBytes)
+			}
+
+			assert.NoError(t, repo.VerifyRef(testCtx, tagRefName))
+			assert.NoError(t, repo.VerifyRef(testCtx, tagRefName, verifyopts.WithLatestOnly()))
+		})
+
+		t.Run(kind+"/local tag does not match the RSL", func(t *testing.T) {
+			t.Parallel()
+
+			repo := createTestRepositoryWithPolicy(t, "")
+			commitIDs := common.AddNTestCommitsToSpecifiedRef(t, repo.r.Repository, "refs/heads/main", 2, gpgKeyBytes)
+
+			entry := rsl.NewReferenceEntry(tagRefName, createTag(t, repo, commitIDs[0]))
+			common.CreateTestRSLReferenceEntryCommit(t, repo.r, entry, gpgKeyBytes)
+			require.NoError(t, repo.r.SetReference(tagRefName, commitIDs[1]))
+
+			assert.ErrorIs(t, repo.VerifyRef(testCtx, tagRefName), ErrRefStateDoesNotMatchRSL)
+			assert.ErrorIs(t, repo.VerifyRef(testCtx, tagRefName, verifyopts.WithLatestOnly()), ErrRefStateDoesNotMatchRSL)
+		})
+	}
 }
 
 func TestVerifyRefFromEntry(t *testing.T) {
