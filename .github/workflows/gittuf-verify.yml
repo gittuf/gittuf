@@ -2,7 +2,8 @@ name: gittuf Verification
 on:
   push:
     branches: ['main']
-permissions: read-all
+permissions:
+  contents: read
 jobs:
   gittuf-verify:
     if: github.repository == 'gittuf/gittuf'

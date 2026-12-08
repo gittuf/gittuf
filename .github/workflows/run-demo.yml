@@ -6,7 +6,8 @@ on:
   pull_request:
     branches:
       - main
-permissions: read-all
+permissions:
+  contents: read
 jobs:
   demo:
     name: Run demo
