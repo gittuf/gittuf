@@ -285,12 +285,22 @@ func TestTrustGitHubAppFormSubmitUpdatesRootMetadata(t *testing.T) {
 	m := newGitHubAppTestModel(t.Context(), keyPath)
 	s := &m.trustGitHubAppScreen
 
+	// Use an app key that is different from the root key, so the test checks
+	// that the key entered in the form is the one that gets stored.
+	appKeyPath := filepath.Join(filepath.Dir(keyPath), "app-key.pub")
+	require.NoError(t, os.WriteFile(appKeyPath, artifacts.SSHRSAPublicSSH, 0o600))
+	appKey, err := gittuf.LoadPublicKey(repo, appKeyPath)
+	require.NoError(t, err)
+	rootKey, err := gittuf.LoadPublicKey(repo, keyPath+".pub")
+	require.NoError(t, err)
+	require.NotEqual(t, rootKey.ID(), appKey.ID())
+
 	submit := func(title, appName string) {
 		t.Helper()
 		s.selectAction(title, &m)
 		s.inputs[0].SetValue(appName)
 		if s.selectedAction == trustGitHubAppActionAdd {
-			s.inputs[1].SetValue(keyPath + ".pub")
+			s.inputs[1].SetValue(appKeyPath)
 		}
 
 		updated, _ := s.handleFormSubmit(&m)
@@ -310,7 +320,8 @@ func TestTrustGitHubAppFormSubmitUpdatesRootMetadata(t *testing.T) {
 	rootMetadata := loadStagedRootMetadata(t, repo)
 	principals, err := rootMetadata.GetGitHubAppPrincipals(tuf.GitHubAppRoleName)
 	require.NoError(t, err)
-	assert.Len(t, principals, 1)
+	require.Len(t, principals, 1)
+	assert.Equal(t, appKey.ID(), principals[0].ID())
 	assert.False(t, rootMetadata.IsGitHubAppApprovalTrusted(tuf.GitHubAppRoleName))
 
 	submit("Enable App Approvals", "  "+tuf.GitHubAppRoleName+"  ")

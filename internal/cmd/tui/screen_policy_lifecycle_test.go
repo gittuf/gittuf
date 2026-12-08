@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +16,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/gittuf/gittuf/experimental/gittuf"
 	"github.com/gittuf/gittuf/internal/policy"
+	artifacts "github.com/gittuf/gittuf/internal/testartifacts"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -235,10 +238,20 @@ func TestPolicyLifecycleFormSubmitEndToEnd(t *testing.T) {
 	m.signer = signer
 
 	// The root of trust must authorize a policy key before policy changes can
-	// be applied.
+	// be applied. A second policy key is authorized so that signing can be
+	// checked with a key that has not already signed the metadata.
 	policyKey, err := gittuf.LoadPublicKey(repo, keyPath+".pub")
 	require.NoError(t, err)
 	require.NoError(t, repo.AddTopLevelTargetsKey(t.Context(), signer, policyKey, false))
+
+	secondKeyPath := filepath.Join(filepath.Dir(keyPath), "second-key")
+	require.NoError(t, os.WriteFile(secondKeyPath, artifacts.SSHECDSAPrivate, 0o600))
+	require.NoError(t, os.WriteFile(secondKeyPath+".pub", artifacts.SSHECDSAPublicSSH, 0o600))
+	secondPolicyKey, err := gittuf.LoadPublicKey(repo, secondKeyPath+".pub")
+	require.NoError(t, err)
+	require.NoError(t, repo.AddTopLevelTargetsKey(t.Context(), signer, secondPolicyKey, false))
+	secondSigner, err := gittuf.LoadSigner(repo, secondKeyPath)
+	require.NoError(t, err)
 
 	submit := func(action, input string) policyLifecycleResultMsg {
 		t.Helper()
@@ -260,6 +273,8 @@ func TestPolicyLifecycleFormSubmitEndToEnd(t *testing.T) {
 	require.NoError(t, result.err)
 	assert.Equal(t, `Successfully initialized policy "targets".`, result.msg)
 
+	// Sign with the second key, which did not sign the initial metadata.
+	m.signer = secondSigner
 	result = submit("Sign Policy", "  ")
 	require.NoError(t, result.err)
 	assert.Equal(t, `Successfully signed policy "targets".`, result.msg)
@@ -276,6 +291,15 @@ func TestPolicyLifecycleFormSubmitEndToEnd(t *testing.T) {
 	state, err := policy.LoadCurrentState(t.Context(), repo.GetStorer(), policy.PolicyRef)
 	require.NoError(t, err)
 	assert.True(t, state.HasTargetsRole(policy.TargetsRoleName))
+
+	// The applied targets metadata must carry signatures from both keys.
+	require.NotNil(t, state.Metadata.TargetsEnvelope)
+	signedBy := map[string]bool{}
+	for _, signature := range state.Metadata.TargetsEnvelope.Signatures {
+		signedBy[signature.KeyID] = true
+	}
+	assert.True(t, signedBy[policyKey.ID()], "targets metadata is not signed by the first key")
+	assert.True(t, signedBy[secondPolicyKey.ID()], "targets metadata is not signed by the second key")
 
 	// A blank remote name for pull and push falls back to origin, which does
 	// not exist in the test repository.
