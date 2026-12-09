@@ -50,11 +50,11 @@ func TestVerifyRefRecordedWithGitSigning(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			err := repo.VerifyRef(testCtx, refName, verifyopts.WithLatestOnly())
-			assert.Nil(t, err)
+			_, err := repo.VerifyRef(testCtx, refName, verifyopts.WithLatestOnly())
+			assert.NoError(t, err)
 
-			err = repo.VerifyRef(testCtx, refName)
-			assert.Nil(t, err)
+			_, err = repo.VerifyRef(testCtx, refName)
+			assert.NoError(t, err)
 		})
 	}
 }
@@ -128,20 +128,23 @@ func testVerifyRef(t *testing.T, objectFormat gitinterface.ObjectFormat) {
 			options = append(options, verifyopts.WithLatestOnly())
 		}
 
-		err := repo.VerifyRef(testCtx, test.localRefName, options...)
+		report, err := repo.VerifyRef(testCtx, test.localRefName, options...)
 		if test.err != nil {
 			assert.ErrorIs(t, err, test.err, fmt.Sprintf("unexpected error in test '%s'", name))
+			assert.Nil(t, report)
 		} else {
-			assert.Nil(t, err, fmt.Sprintf("unexpected error in test '%s'", name))
+			assert.NoError(t, err, fmt.Sprintf("unexpected error in test '%s'", name))
 		}
 	}
 
 	// Add another commit
 	common.AddNTestCommitsToSpecifiedRef(t, repo.r.Repository, refName, 1, gpgKeyBytes)
-	err := repo.VerifyRef(testCtx, refName, verifyopts.WithLatestOnly())
+	report, err := repo.VerifyRef(testCtx, refName, verifyopts.WithLatestOnly())
 	assert.ErrorIs(t, err, ErrRefStateDoesNotMatchRSL)
-	err = repo.VerifyRef(testCtx, refName, verifyopts.WithLatestOnly())
+	assert.Nil(t, report)
+	report, err = repo.VerifyRef(testCtx, refName, verifyopts.WithLatestOnly())
 	assert.ErrorIs(t, err, ErrRefStateDoesNotMatchRSL)
+	assert.Nil(t, report)
 }
 
 func TestVerifyRefTag(t *testing.T) {
@@ -173,8 +176,10 @@ func TestVerifyRefTag(t *testing.T) {
 				common.CreateTestRSLReferenceEntryCommit(t, repo.r, entry, gpgKeyBytes)
 			}
 
-			assert.NoError(t, repo.VerifyRef(testCtx, tagRefName))
-			assert.NoError(t, repo.VerifyRef(testCtx, tagRefName, verifyopts.WithLatestOnly()))
+			_, err := repo.VerifyRef(testCtx, tagRefName)
+			assert.NoError(t, err)
+			_, err = repo.VerifyRef(testCtx, tagRefName, verifyopts.WithLatestOnly())
+			assert.NoError(t, err)
 		})
 
 		t.Run(kind+"/local tag does not match the RSL", func(t *testing.T) {
@@ -187,8 +192,10 @@ func TestVerifyRefTag(t *testing.T) {
 			common.CreateTestRSLReferenceEntryCommit(t, repo.r, entry, gpgKeyBytes)
 			require.NoError(t, repo.r.SetReference(tagRefName, commitIDs[1]))
 
-			assert.ErrorIs(t, repo.VerifyRef(testCtx, tagRefName), ErrRefStateDoesNotMatchRSL)
-			assert.ErrorIs(t, repo.VerifyRef(testCtx, tagRefName, verifyopts.WithLatestOnly()), ErrRefStateDoesNotMatchRSL)
+			_, err := repo.VerifyRef(testCtx, tagRefName)
+			assert.ErrorIs(t, err, ErrRefStateDoesNotMatchRSL)
+			_, err = repo.VerifyRef(testCtx, tagRefName, verifyopts.WithLatestOnly())
+			assert.ErrorIs(t, err, ErrRefStateDoesNotMatchRSL)
 		})
 	}
 }
@@ -278,11 +285,12 @@ func testVerifyRefFromEntry(t *testing.T, objectFormat gitinterface.ObjectFormat
 	}
 
 	for name, test := range tests {
-		err := repo.VerifyRefFromEntry(testCtx, test.localRefName, test.fromEntryID.String(), verifyopts.WithOverrideRefName(test.remoteRefName))
+		report, err := repo.VerifyRefFromEntry(testCtx, test.localRefName, test.fromEntryID.String(), verifyopts.WithOverrideRefName(test.remoteRefName))
 		if test.err != nil {
 			assert.ErrorIs(t, err, test.err, fmt.Sprintf("unexpected error in test '%s'", name))
+			assert.Nil(t, report)
 		} else {
-			assert.Nil(t, err, fmt.Sprintf("unexpected error in test '%s'", name))
+			assert.NoError(t, err, fmt.Sprintf("unexpected error in test '%s'", name))
 		}
 	}
 
@@ -290,12 +298,14 @@ func testVerifyRefFromEntry(t *testing.T, objectFormat gitinterface.ObjectFormat
 	common.AddNTestCommitsToSpecifiedRef(t, repo.r.Repository, refName, 1, gpgKeyBytes)
 
 	// Verifying from only good entry tells us ref does not match RSL
-	err := repo.VerifyRefFromEntry(testCtx, refName, goodEntryID.String())
+	report, err := repo.VerifyRefFromEntry(testCtx, refName, goodEntryID.String())
 	assert.ErrorIs(t, err, ErrRefStateDoesNotMatchRSL)
+	assert.Nil(t, report)
 
 	// Verifying from violating entry tells us unauthorized signature
-	err = repo.VerifyRefFromEntry(testCtx, refName, violatingEntryID.String())
+	report, err = repo.VerifyRefFromEntry(testCtx, refName, violatingEntryID.String())
 	assert.ErrorIs(t, err, policy.ErrVerificationFailed)
+	assert.Nil(t, report)
 }
 
 func TestVerifyMergeable(t *testing.T) {
