@@ -302,7 +302,7 @@ func (e *executor) executeString() (string, error) {
 		if newErr != nil {
 			return "", fmt.Errorf("unable to read stderr contents: %w; original err: %w", newErr, err)
 		}
-		return "", fmt.Errorf("%w when executing `git %s`: %s", err, strings.Join(e.args, " "), string(stdErrContents))
+		return "", fmt.Errorf("%w when executing `git %s`: %s", err, strings.Join(e.gitArgs(), " "), string(stdErrContents))
 	}
 
 	stdOutContents, err := io.ReadAll(stdOut)
@@ -316,16 +316,27 @@ func (e *executor) executeString() (string, error) {
 	return strings.TrimSpace(string(stdOutContents)), nil
 }
 
-// execute runs the constructed Git command and returns the raw stdout and
-// stderr contents. It adds the `--git-dir` argument if the repository has a
-// path set.
-func (e *executor) execute() (io.Reader, io.Reader, error) {
+// gitArgs returns the full list of arguments passed to Git for the constructed
+// command. It adds the `--git-dir` argument if the repository has a path set.
+// e.args is left unchanged, so calling this more than once (or reusing the
+// executor) doesn't add the flags again.
+func (e *executor) gitArgs() []string {
+	// execute() sets GIT_GRAFT_FILE=/dev/null, which makes Git print its
+	// "info/grafts is deprecated" advice on stderr whenever it parses a
+	// commit. That advice would end up in our error messages, so turn it off.
+	args := []string{"-c", "advice.graftFileDeprecated=false"}
 	if e.r.gitDirPath != "" && !e.unsetGitDir {
-		e.args = append([]string{"--git-dir", e.r.gitDirPath}, e.args...)
+		args = append(args, "--git-dir", e.r.gitDirPath)
 	}
+	return append(args, e.args...)
+}
+
+// execute runs the constructed Git command and returns the raw stdout and
+// stderr contents.
+func (e *executor) execute() (io.Reader, io.Reader, error) {
 	e.r.gitInvocations.Add(1)
 
-	cmd := exec.Command(binary, e.args...) //nolint:gosec
+	cmd := exec.Command(binary, e.gitArgs()...) //nolint:gosec
 	cmd.Env = e.env
 	cmd.Env = append(cmd.Env, "LC_ALL=C")                 // force git to the C (and thus english) locale
 	cmd.Env = append(cmd.Env, "GIT_NO_REPLACE_OBJECTS=1") // ignore refs/replace/ so verification reads reflect the true objects, matching the replace-blind go-git reads
