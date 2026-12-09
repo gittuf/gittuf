@@ -151,6 +151,64 @@ func TestPolicyPrincipalsFormEditPerson(t *testing.T) {
 		return keyIDs
 	}
 
+	tests := []struct {
+		name   string
+		custom map[string]string
+	}{
+		{name: "plain custom metadata", custom: map[string]string{"location": "Berlin"}},
+		{name: "comma in custom value", custom: map[string]string{"location": "Paris, France"}},
+		{name: "comma followed by equals", custom: map[string]string{"profile": "https://example.com/?sort=name,order=asc"}},
+		{name: "quotes in custom value", custom: map[string]string{"note": `She said "hello", then left.`}},
+		{name: "multiple custom entries", custom: map[string]string{"location": "Paris, France", "team": "maintainers"}},
+		{name: "whitespace in custom value", custom: map[string]string{"note": " keep these spaces "}},
+		{name: "empty custom value", custom: map[string]string{"note": ""}},
+		{name: "no custom metadata", custom: map[string]string{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, repo, keyPath, _ := setup(t)
+			person := newPerson(loadKey(t, repo, keyPath))
+			person.Custom = tt.custom
+			require.NoError(t, repoAddPrincipal(t.Context(), m.options, person))
+
+			f := &m.policyPrincipalsFormScreen
+			f.initInputsPrefilled(person)
+			f.focusIndex = len(f.inputs) - 1
+			f.handleFormSubmit(m)
+
+			assert.Empty(t, m.errorMsg)
+			assert.Nil(t, m.errorDialog)
+			assert.Equal(t, "Principal updated successfully!", m.footer)
+			principals, err := repo.ListPrincipals(t.Context(), policy.PolicyStagingRef, policy.TargetsRoleName)
+			require.NoError(t, err)
+			require.Contains(t, principals, person.ID())
+			updated, ok := principals[person.ID()].(*tufv02.Person)
+			require.True(t, ok)
+			assert.Equal(t, person, updated)
+		})
+	}
+
+	t.Run("invalid quoted metadata leaves the person unchanged", func(t *testing.T) {
+		m, repo, keyPath, _ := setup(t)
+		person := newPerson(loadKey(t, repo, keyPath))
+		person.Custom = map[string]string{"location": "Berlin"}
+		require.NoError(t, repoAddPrincipal(t.Context(), m.options, person))
+
+		f := &m.policyPrincipalsFormScreen
+		f.initInputsPrefilled(person)
+		f.inputs[3].SetValue(`"location=Paris, France`)
+		f.focusIndex = len(f.inputs) - 1
+		f.handleFormSubmit(m)
+
+		assert.Contains(t, m.errorMsg, "invalid format for custom metadata")
+		assert.Empty(t, m.footer)
+		principals, err := repo.ListPrincipals(t.Context(), policy.PolicyStagingRef, policy.TargetsRoleName)
+		require.NoError(t, err)
+		updated, ok := principals[person.ID()].(*tufv02.Person)
+		require.True(t, ok)
+		assert.Equal(t, person, updated)
+	})
+
 	t.Run("keep prefilled key IDs", func(t *testing.T) {
 		m, repo, keyPath, _ := setup(t)
 		key := loadKey(t, repo, keyPath)

@@ -5,6 +5,7 @@ package tui
 
 import (
 	"context"
+	"encoding/csv"
 	"fmt"
 	"strings"
 
@@ -100,7 +101,7 @@ func (f *policyPrincipalsFormScreen) initInputs(action string) {
 			{"Enter Principal ID", "Principal ID:"},
 			{"Enter Public Keys (paths or IDs, comma-separated)", "Public Keys:"},
 			{"Enter Associated Identities (provider::identity, comma-separated)", "Identities:"},
-			{"Enter Custom Metadata (Key=Value, comma-separated)", "Custom Metadata:"},
+			{"Enter Custom Metadata (comma-separated Key=Value; quote entries with commas)", "Custom Metadata:"},
 		})
 	}
 	f.focusIndex = 0
@@ -116,11 +117,10 @@ func (f *policyPrincipalsFormScreen) initInputsPrefilled(p tuf.Principal) {
 	}
 	f.inputs[1].SetValue(strings.Join(keys, ", "))
 
-	// Extracting Associated Identities is tricky because tuf.Principal doesn't expose it directly.
-	// But it's stored in Custom Metadata for Person if we cast it, or we just leave it blank for manual edit.
-	// We'll leave Identities blank or parse it if we can cast to *tufv02.Person.
+	custom := p.CustomMetadata()
 	if person, ok := p.(*tufv02.Person); ok {
 		f.existingKeys = person.PublicKeys
+		custom = person.Custom
 
 		identities := []string{}
 		for provider, id := range person.AssociatedIdentities {
@@ -130,10 +130,13 @@ func (f *policyPrincipalsFormScreen) initInputsPrefilled(p tuf.Principal) {
 	}
 
 	customs := []string{}
-	for k, v := range p.CustomMetadata() {
+	for k, v := range custom {
 		customs = append(customs, fmt.Sprintf("%s=%s", k, v))
 	}
-	f.inputs[3].SetValue(strings.Join(customs, ", "))
+	var customCSV strings.Builder
+	writer := csv.NewWriter(&customCSV)
+	writer.WriteAll([][]string{customs}) //nolint:errcheck // strings.Builder.Write cannot fail.
+	f.inputs[3].SetValue(strings.TrimSuffix(customCSV.String(), "\n"))
 }
 
 func (f *policyPrincipalsFormScreen) cycleFocus(key string) {
@@ -340,11 +343,21 @@ func (f *policyPrincipalsFormScreen) handleFormSubmit(m *model) (tea.Model, tea.
 		personID = f.inputs[0].Value()
 		publicKeysRaw = splitAndTrim(f.inputs[1].Value())
 		identitiesRaw = splitAndTrim(f.inputs[2].Value())
-		customRaw = splitAndTrim(f.inputs[3].Value())
 
 		if personID == "" {
 			m.errorMsg = "Error: Principal ID is required"
 			return *m, nil
+		}
+
+		if value := f.inputs[3].Value(); strings.TrimSpace(value) != "" {
+			reader := csv.NewReader(strings.NewReader(value))
+			reader.TrimLeadingSpace = true
+			var err error
+			customRaw, err = reader.Read()
+			if err != nil {
+				m.errorMsg = fmt.Sprintf("Error: invalid format for custom metadata: %v", err)
+				return *m, nil
+			}
 		}
 	}
 
