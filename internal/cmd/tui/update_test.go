@@ -145,6 +145,29 @@ func TestUpdateGlobalKeybindings(t *testing.T) {
 	assert.Equal(t, screenPolicyAddRule, resModel.screen, "q typed into form")
 }
 
+func TestUpdatePolicyLifecycleFormTyping(t *testing.T) {
+	for _, action := range []string{"Initialize Policy", "Push Policy"} {
+		for _, key := range []string{"x", "q", "h", "v"} {
+			t.Run(action+"/"+key, func(t *testing.T) {
+				m := initialModel(t.Context(), &options{})
+				m.screen = screenPolicyLifecycleForm
+				m.policyLifecycleScreen.initInputs(action, &m)
+				m.policyLifecycleScreen.inputs[0].SetValue("")
+
+				updatedModel, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)})
+				resModel := updatedModel.(model)
+				assert.Equal(t, screenPolicyLifecycleForm, resModel.screen)
+				assert.Equal(t, key, resModel.policyLifecycleScreen.inputs[0].Value())
+				assert.False(t, resModel.showDiffOverlay)
+				if cmd != nil {
+					_, quit := cmd().(tea.QuitMsg)
+					assert.False(t, quit)
+				}
+			})
+		}
+	}
+}
+
 func TestUpdateEscNavigationAcrossScreens(t *testing.T) {
 	o := &options{
 		readOnly:   false,

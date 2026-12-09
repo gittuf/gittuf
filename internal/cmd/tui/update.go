@@ -16,7 +16,7 @@ import (
 func isFormScreen(s screen) bool {
 	switch s {
 	case screenPolicyAddRule, screenPolicyEditRule,
-		screenPolicyPrincipalsForm,
+		screenPolicyPrincipalsForm, screenPolicyLifecycleForm,
 		screenTrustAddGlobalRule, screenTrustEditGlobalRule,
 		screenTrustKeyForm, screenTrustThresholdForm,
 		screenTrustAddPropagationForm, screenTrustUpdatePropagationForm, screenTrustRemovePropagationForm,
