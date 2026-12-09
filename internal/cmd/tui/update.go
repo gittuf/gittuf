@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/bubbles/list"
 	"github.com/charmbracelet/bubbles/spinner"
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -166,6 +167,17 @@ func (m model) updateInternal(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.closeErrorDialog()
 			}
 			return m, nil
+		}
+
+		// While a search is being typed, every key goes to the search box, so
+		// shortcuts like h, q, a or d don't fire. esc on an applied search
+		// clears it instead of leaving the screen.
+		if l := m.activeSearchList(); l != nil {
+			state := l.FilterState()
+			if state == list.Filtering || (state == list.FilterApplied && msg.String() == "esc") {
+				*l, cmd = l.Update(msg)
+				return m, cmd
+			}
 		}
 
 		switch msg.String() {
