@@ -100,7 +100,7 @@ func (r *Repository) Status() (map[string]FileStatus, error) {
 		worktree = strings.TrimSuffix(worktree, ".git") // TODO: this doesn't support detached git dir
 	}
 
-	output, err := r.executor("status", "--porcelain=1", "-z", "--untracked-files=all", "--ignored").withDir(worktree).executeString()
+	output, err := r.executor("status", "--porcelain=1", "-z", "--untracked-files=all", "--ignored").withDir(worktree).withPreserveSpaces().executeString()
 	if err != nil {
 		return nil, fmt.Errorf("unable to check status of repository: %w", err)
 	}
