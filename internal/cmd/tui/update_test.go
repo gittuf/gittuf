@@ -12,14 +12,14 @@ import (
 
 	"github.com/charmbracelet/bubbles/spinner"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/gittuf/gittuf/internal/cmd/policy/persistent"
+	"github.com/stretchr/testify/assert"
 )
 
 func TestUpdateInitDoneMsg(t *testing.T) {
 	o := &options{
-		readOnly:  false,
-		targetRef: "policy",
-		p:         &persistent.Options{SigningKey: "dummy-key"},
+		readOnly:   false,
+		targetRef:  "policy",
+		signingKey: "dummy-key",
 	}
 
 	m := initialModel(context.Background(), o)
@@ -38,12 +38,8 @@ func TestUpdateInitDoneMsg(t *testing.T) {
 
 	updatedModel, _ := m.Update(msgSuccess)
 	resModel := updatedModel.(model)
-	if resModel.screen != screenChoice {
-		t.Errorf("expected screenChoice after initDoneMsg, got %v", resModel.screen)
-	}
-	if resModel.footer != "Ready" {
-		t.Errorf("expected footer 'Ready', got %q", resModel.footer)
-	}
+	assert.Equal(t, screenChoice, resModel.screen)
+	assert.Equal(t, "Ready", resModel.footer)
 
 	// 2. Error initDoneMsg
 	msgErr := initDoneMsg{
@@ -51,16 +47,14 @@ func TestUpdateInitDoneMsg(t *testing.T) {
 	}
 	updatedModel, _ = m.Update(msgErr)
 	resModel = updatedModel.(model)
-	if !strings.Contains(resModel.errorMsg, "Initialization failed: git repo error") {
-		t.Errorf("expected initialization failure errorMsg, got %q", resModel.errorMsg)
-	}
+	assert.Contains(t, resModel.errorMsg, "Initialization failed: git repo error")
 }
 
 func TestUpdatePolicyLifecycleResultMsg(t *testing.T) {
 	o := &options{
-		readOnly:  false,
-		targetRef: "policy",
-		p:         &persistent.Options{SigningKey: "dummy-key"},
+		readOnly:   false,
+		targetRef:  "policy",
+		signingKey: "dummy-key",
 	}
 
 	m := initialModel(context.Background(), o)
@@ -73,9 +67,7 @@ func TestUpdatePolicyLifecycleResultMsg(t *testing.T) {
 	}
 	updatedModel, _ := m.Update(msgSuccess)
 	resModel := updatedModel.(model)
-	if resModel.footer != "Successfully initialized policy" {
-		t.Errorf("expected footer update on success, got %q", resModel.footer)
-	}
+	assert.Equal(t, "Successfully initialized policy", resModel.footer)
 
 	// 2. Error message
 	msgError := policyLifecycleResultMsg{
@@ -84,16 +76,14 @@ func TestUpdatePolicyLifecycleResultMsg(t *testing.T) {
 	}
 	updatedModel, _ = m.Update(msgError)
 	resModel = updatedModel.(model)
-	if resModel.errorDialog == nil {
-		t.Error("expected errorDialog on lifecycle error, got nil")
-	}
+	assert.NotNil(t, resModel.errorDialog)
 }
 
 func TestUpdateWindowSizeAndSpinner(t *testing.T) {
 	o := &options{
-		readOnly:  false,
-		targetRef: "policy",
-		p:         &persistent.Options{SigningKey: "dummy-key"},
+		readOnly:   false,
+		targetRef:  "policy",
+		signingKey: "dummy-key",
 	}
 
 	m := initialModel(context.Background(), o)
@@ -102,17 +92,15 @@ func TestUpdateWindowSizeAndSpinner(t *testing.T) {
 	wsMsg := tea.WindowSizeMsg{Width: 100, Height: 40}
 	updatedModel, _ := m.Update(wsMsg)
 	resModel := updatedModel.(model)
-	if resModel.width != 100 || resModel.height != 40 {
-		t.Errorf("expected width 100 height 40, got %dx%d", resModel.width, resModel.height)
-	}
+	assert.Equal(t, 100, resModel.width, "width")
+	assert.Equal(t, 40, resModel.height, "height")
 
 	// Small WindowSizeMsg (testing <= 4 width and <= 6 height branches)
 	wsSmallMsg := tea.WindowSizeMsg{Width: 2, Height: 4}
 	updatedModel, _ = m.Update(wsSmallMsg)
 	resModel = updatedModel.(model)
-	if resModel.logViewport.Width != 2 || resModel.logViewport.Height != 4 {
-		t.Errorf("expected viewport width 2 height 4, got %dx%d", resModel.logViewport.Width, resModel.logViewport.Height)
-	}
+	assert.Equal(t, 2, resModel.logViewport.Width, "viewport width")
+	assert.Equal(t, 4, resModel.logViewport.Height, "viewport height")
 
 	// Spinner TickMsg while loading
 	m.screen = screenLoading
@@ -122,56 +110,46 @@ func TestUpdateWindowSizeAndSpinner(t *testing.T) {
 
 func TestUpdateGlobalKeybindings(t *testing.T) {
 	o := &options{
-		readOnly:  false,
-		targetRef: "policy",
-		p:         &persistent.Options{SigningKey: "dummy-key"},
+		readOnly:   false,
+		targetRef:  "policy",
+		signingKey: "dummy-key",
 	}
 
 	m := initialModel(context.Background(), o)
 
 	// 1. Ctrl+C quits
 	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
-	if cmd == nil {
-		t.Error("expected quit cmd on ctrl+c, got nil")
-	}
+	assert.NotNil(t, cmd, "ctrl+c")
 
 	// 2. 'h' toggles help screen
 	m.screen = screenChoice
 	updatedModel, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("h")})
 	resModel := updatedModel.(model)
-	if resModel.screen != screenHelp {
-		t.Errorf("expected screenHelp after pressing 'h', got %v", resModel.screen)
-	}
+	assert.Equal(t, screenHelp, resModel.screen, "after h")
 
 	// Pressing 'h' again toggles back
 	updatedModel, _ = resModel.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("h")})
 	resModel = updatedModel.(model)
-	if resModel.screen != screenChoice {
-		t.Errorf("expected screenChoice after pressing 'h' again, got %v", resModel.screen)
-	}
+	assert.Equal(t, screenChoice, resModel.screen, "after h again")
 
 	// 3. 'q' quits from non-form screens
 	m.screen = screenPolicy
 	_, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
-	if cmd == nil {
-		t.Error("expected quit cmd on 'q' from non-form screen, got nil")
-	}
+	assert.NotNil(t, cmd, "q on non-form screen")
 
 	// 4. 'q' ignored as quit command in form screens (types 'q' into text input instead)
 	m.screen = screenPolicyAddRule
 	m.policyRulesScreen.initRuleInputs()
 	updatedModel, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
 	resModel = updatedModel.(model)
-	if resModel.screen != screenPolicyAddRule {
-		t.Errorf("expected screen to stay screenPolicyAddRule when typing 'q', got %v", resModel.screen)
-	}
+	assert.Equal(t, screenPolicyAddRule, resModel.screen, "q typed into form")
 }
 
 func TestUpdateEscNavigationAcrossScreens(t *testing.T) {
 	o := &options{
-		readOnly:  false,
-		targetRef: "policy",
-		p:         &persistent.Options{SigningKey: "dummy-key"},
+		readOnly:   false,
+		targetRef:  "policy",
+		signingKey: "dummy-key",
 	}
 
 	m := initialModel(context.Background(), o)
@@ -197,18 +175,16 @@ func TestUpdateEscNavigationAcrossScreens(t *testing.T) {
 			m.screen = tc.start
 			updatedModel, _ := m.Update(tea.KeyMsg{Type: tea.KeyEsc})
 			resModel := updatedModel.(model)
-			if resModel.screen != tc.expected {
-				t.Errorf("expected %v after Esc, got %v", tc.expected, resModel.screen)
-			}
+			assert.Equal(t, tc.expected, resModel.screen)
 		})
 	}
 }
 
 func TestUpdateErrorDialogKeyHandling(t *testing.T) {
 	o := &options{
-		readOnly:  false,
-		targetRef: "policy",
-		p:         &persistent.Options{SigningKey: "dummy-key"},
+		readOnly:   false,
+		targetRef:  "policy",
+		signingKey: "dummy-key",
 	}
 
 	m := initialModel(context.Background(), o)
@@ -216,24 +192,18 @@ func TestUpdateErrorDialogKeyHandling(t *testing.T) {
 
 	// 1. 'q' in error dialog quits
 	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
-	if cmd == nil {
-		t.Error("expected quit cmd when pressing 'q' in error dialog, got nil")
-	}
+	assert.NotNil(t, cmd, "q in error dialog")
 
 	// 2. 'enter' in error dialog dismisses dialog
 	updatedModel, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	resModel := updatedModel.(model)
-	if resModel.errorDialog != nil {
-		t.Error("expected errorDialog to be dismissed after Enter, got non-nil")
-	}
+	assert.Nil(t, resModel.errorDialog, "after Enter")
 }
 
 func TestLogStreamingHelpers(t *testing.T) {
 	// Test splitAndTrim
 	parts := splitAndTrim("  a , b,c  ")
-	if len(parts) != 3 || parts[0] != "a" || parts[1] != "b" || parts[2] != "c" {
-		t.Errorf("unexpected splitAndTrim result: %v", parts)
-	}
+	assert.Equal(t, []string{"a", "b", "c"}, parts)
 
 	// Test collectLogsCmd and drainLogChannel
 	scanner := bufio.NewScanner(strings.NewReader("line1\nline2\n"))
@@ -242,13 +212,9 @@ func TestLogStreamingHelpers(t *testing.T) {
 	cmd() // execute goroutine logic synchronously
 
 	lines := drainLogChannel(ch)
-	if len(lines) != 2 || lines[0] != "line1" || lines[1] != "line2" {
-		t.Errorf("unexpected drained lines: %v", lines)
-	}
+	assert.Equal(t, []string{"line1", "line2"}, lines)
 
 	// Test logFlushTick
 	tickCmd := logFlushTick(ch)
-	if tickCmd == nil {
-		t.Error("expected non-nil tea.Cmd from logFlushTick")
-	}
+	assert.NotNil(t, tickCmd)
 }

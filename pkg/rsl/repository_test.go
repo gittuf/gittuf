@@ -316,7 +316,7 @@ func TestParseRSLEntryTextDropsCustomFieldsOutsideTheGrammar(t *testing.T) {
 func TestParseRSLEntryTextCapsCustomFieldCount(t *testing.T) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\n\n%s: %s\n%s: %s", ReferenceEntryHeader, RefKey, "refs/heads/main", TargetIDKey, gitinterface.ZeroHash.String())
-	for i := 0; i < customfields.MaxCount+10; i++ {
+	for i := range customfields.MaxCount + 10 {
 		fmt.Fprintf(&b, "\ncustom.example.com/field-%02d: v", i)
 	}
 
@@ -377,19 +377,14 @@ func TestNewReferenceEntry(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	commitMessage, err := repo.GetCommitMessage(currentTip)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	parentIDs, err := repo.GetCommitParentIDs(currentTip)
+	commitInfo, err := repo.GetCommitInfo(currentTip)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	expectedMessage := fmt.Sprintf("%s\n\n%s: %s\n%s: %s\n%s: %d", ReferenceEntryHeader, RefKey, "refs/heads/main", TargetIDKey, gitinterface.ZeroHash.String(), NumberKey, 1)
-	assert.Equal(t, expectedMessage, commitMessage)
-	assert.Nil(t, parentIDs)
+	assert.Equal(t, expectedMessage, commitInfo.Message)
+	assert.Nil(t, commitInfo.ParentIDs)
 
 	if err := NewReferenceEntry("refs/heads/main", gitinterface.ZeroHash).Commit(repo, false); err != nil {
 		t.Fatal(err)
@@ -400,19 +395,14 @@ func TestNewReferenceEntry(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	commitMessage, err = repo.GetCommitMessage(newTip)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	parentIDs, err = repo.GetCommitParentIDs(newTip)
+	commitInfo, err = repo.GetCommitInfo(newTip)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	expectedMessage = fmt.Sprintf("%s\n\n%s: %s\n%s: %s\n%s: %d", ReferenceEntryHeader, RefKey, "refs/heads/main", TargetIDKey, gitinterface.ZeroHash.String(), NumberKey, 2)
-	assert.Equal(t, expectedMessage, commitMessage)
-	assert.Contains(t, parentIDs, currentTip)
+	assert.Equal(t, expectedMessage, commitInfo.Message)
+	assert.Contains(t, commitInfo.ParentIDs, currentTip)
 }
 
 func TestCommitUsingSpecificKey(t *testing.T) {
@@ -1601,7 +1591,7 @@ func TestGetFirstEntry(t *testing.T) {
 	}
 	firstEntry := firstEntryT.(*ReferenceEntry)
 
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		if err := NewReferenceEntry("main", gitinterface.ZeroHash).Commit(repo, false); err != nil {
 			t.Fatal(err)
 		}
@@ -1612,7 +1602,7 @@ func TestGetFirstEntry(t *testing.T) {
 	assert.Nil(t, annotations)
 	assert.Equal(t, firstEntry, testEntry)
 
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		if err := NewAnnotationEntry([]githash.Hash{firstEntry.ID}, false, annotationMessage).Commit(repo, false); err != nil {
 			t.Fatal(err)
 		}
@@ -1639,7 +1629,7 @@ func TestGetFirstReferenceUpdaterEntryForRef(t *testing.T) {
 	}
 	firstEntry := firstEntryT.(*ReferenceEntry)
 
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		if err := NewReferenceEntry("main", gitinterface.ZeroHash).Commit(repo, false); err != nil {
 			t.Fatal(err)
 		}
@@ -1650,7 +1640,7 @@ func TestGetFirstReferenceUpdaterEntryForRef(t *testing.T) {
 	assert.Nil(t, annotations)
 	assert.Equal(t, firstEntry, testEntry)
 
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		if err := NewAnnotationEntry([]githash.Hash{firstEntry.ID}, false, annotationMessage).Commit(repo, false); err != nil {
 			t.Fatal(err)
 		}
@@ -1856,7 +1846,7 @@ func TestGetFirstReferenceUpdaterEntryForCommit(t *testing.T) {
 	mainRef := "refs/heads/main"
 
 	initialTargetIDs := []githash.Hash{}
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		commitID, err := repo.Commit(emptyTreeHash, mainRef, "Test commit", false)
 		if err != nil {
 			t.Fatal(err)
@@ -1897,7 +1887,7 @@ func TestGetFirstReferenceUpdaterEntryForCommit(t *testing.T) {
 
 	// Next, add some new commits to this branch.
 	featureTargetIDs := []githash.Hash{}
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		commitID, err := repo.Commit(emptyTreeHash, featureRef, "Feature commit", false)
 		if err != nil {
 			t.Fatal(err)
@@ -1982,7 +1972,7 @@ func TestGetReferenceUpdaterEntriesInRange(t *testing.T) {
 	expectedAnnotationMap := map[string][]*AnnotationEntry{}
 
 	// Add some entries to main
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		if err := NewReferenceEntry(refName, gitinterface.ZeroHash).Commit(repo, false); err != nil {
 			t.Fatal(err)
 		}
@@ -1996,7 +1986,7 @@ func TestGetReferenceUpdaterEntriesInRange(t *testing.T) {
 	}
 
 	// Add some annotations
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		if err := NewAnnotationEntry([]githash.Hash{expectedEntries[i].GetID()}, false, annotationMessage).Commit(repo, false); err != nil {
 			t.Fatal(err)
 		}
@@ -2086,7 +2076,7 @@ func TestGetReferenceUpdaterEntriesInRangeForRef(t *testing.T) {
 	expectedAnnotationMap := map[string][]*AnnotationEntry{}
 
 	// Add some entries to main
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		if err := NewReferenceEntry(refName, gitinterface.ZeroHash).Commit(repo, false); err != nil {
 			t.Fatal(err)
 		}
@@ -2100,7 +2090,7 @@ func TestGetReferenceUpdaterEntriesInRangeForRef(t *testing.T) {
 	}
 
 	// Add some annotations
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		if err := NewAnnotationEntry([]githash.Hash{expectedEntries[i].GetID()}, false, annotationMessage).Commit(repo, false); err != nil {
 			t.Fatal(err)
 		}
@@ -2361,10 +2351,14 @@ func TestAnnotationEntryCommitStorerErrors(t *testing.T) {
 		t.Parallel()
 
 		repo := gitinterface.CreateTestGitRepository(t, t.TempDir(), false)
+		require.NoError(t, NewReferenceEntry("refs/heads/annotation-get-ref-error", gitinterface.ZeroHash).Commit(repo, false))
+		entryID, err := repo.GetReference(Ref)
+		require.NoError(t, err)
+
 		injected := errors.New("get reference failure")
 		storer := &gitstoretest.FakeStorer{Storer: repo, GetReferenceErr: injected}
 
-		err := NewAnnotationEntry(nil, false, annotationMessage).Commit(storer, false)
+		err = NewAnnotationEntry([]githash.Hash{entryID}, false, annotationMessage).Commit(storer, false)
 		assert.ErrorIs(t, err, injected)
 	})
 
@@ -2372,11 +2366,33 @@ func TestAnnotationEntryCommitStorerErrors(t *testing.T) {
 		t.Parallel()
 
 		repo := gitinterface.CreateTestGitRepository(t, t.TempDir(), false)
+		require.NoError(t, NewReferenceEntry("refs/heads/annotation-get-ref-error-key", gitinterface.ZeroHash).Commit(repo, false))
+		entryID, err := repo.GetReference(Ref)
+		require.NoError(t, err)
+
 		injected := errors.New("get reference failure")
 		storer := &gitstoretest.FakeStorer{Storer: repo, GetReferenceErr: injected}
 
-		err := NewAnnotationEntry(nil, false, annotationMessage).CommitUsingSpecificKey(storer, artifacts.SSHED25519Private)
+		err = NewAnnotationEntry([]githash.Hash{entryID}, false, annotationMessage).CommitUsingSpecificKey(storer, artifacts.SSHED25519Private)
 		assert.ErrorIs(t, err, injected)
+	})
+
+	t.Run("empty entry IDs error", func(t *testing.T) {
+		t.Parallel()
+
+		repo := gitinterface.CreateTestGitRepository(t, t.TempDir(), false)
+
+		err := NewAnnotationEntry(nil, false, annotationMessage).Commit(repo, false)
+		assert.ErrorIs(t, err, ErrInvalidRSLEntry)
+
+		err = NewAnnotationEntry([]githash.Hash{}, false, annotationMessage).Commit(repo, false)
+		assert.ErrorIs(t, err, ErrInvalidRSLEntry)
+
+		err = NewAnnotationEntry(nil, false, annotationMessage).CommitUsingSpecificKey(repo, artifacts.SSHED25519Private)
+		assert.ErrorIs(t, err, ErrInvalidRSLEntry)
+
+		err = NewAnnotationEntry(nil, false, annotationMessage).CommitWithoutNumber(repo)
+		assert.ErrorIs(t, err, ErrInvalidRSLEntry)
 	})
 
 	t.Run("referenced entry lookup error", func(t *testing.T) {
@@ -2387,8 +2403,8 @@ func TestAnnotationEntryCommitStorerErrors(t *testing.T) {
 		entryID, err := repo.GetReference(Ref)
 		require.Nil(t, err)
 
-		injected := errors.New("get commit message failure")
-		storer := &gitstoretest.FakeStorer{Storer: repo, GetCommitMessageErr: injected}
+		injected := errors.New("get commit info failure")
+		storer := &gitstoretest.FakeStorer{Storer: repo, GetCommitInfoErr: injected}
 
 		err = NewAnnotationEntry([]githash.Hash{entryID}, true, annotationMessage).Commit(storer, false)
 		assert.ErrorIs(t, err, injected)
@@ -2402,8 +2418,8 @@ func TestAnnotationEntryCommitStorerErrors(t *testing.T) {
 		entryID, err := repo.GetReference(Ref)
 		require.Nil(t, err)
 
-		injected := errors.New("get commit message failure")
-		storer := &gitstoretest.FakeStorer{Storer: repo, GetCommitMessageErr: injected}
+		injected := errors.New("get commit info failure")
+		storer := &gitstoretest.FakeStorer{Storer: repo, GetCommitInfoErr: injected}
 
 		err = NewAnnotationEntry([]githash.Hash{entryID}, true, annotationMessage).CommitUsingSpecificKey(storer, artifacts.SSHED25519Private)
 		assert.ErrorIs(t, err, injected)

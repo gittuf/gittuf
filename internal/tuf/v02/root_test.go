@@ -156,6 +156,29 @@ func TestRootMetadata(t *testing.T) {
 		assert.Equal(t, 1, len(directives))
 		assert.Equal(t, updatedDirective, directives[0])
 
+		otherDirective := &PropagationDirective{
+			Name:                "other-test",
+			UpstreamRepository:  "https://example.com/git/other-repository",
+			UpstreamReference:   "refs/heads/main",
+			DownstreamReference: "refs/heads/main",
+			DownstreamPath:      "other-upstream/",
+		}
+		err = rootMetadata.AddPropagationDirective(otherDirective)
+		assert.NoError(t, err)
+
+		collidingDirective := &PropagationDirective{
+			Name:                "other-test",
+			UpstreamRepository:  "https://example.org/git/repository",
+			UpstreamReference:   "refs/heads/main",
+			DownstreamReference: "refs/heads/main",
+			DownstreamPath:      "upstream/",
+		}
+		err = rootMetadata.UpdatePropagationDirective(collidingDirective)
+		assert.ErrorIs(t, err, tuf.ErrPropagationDirectiveAlreadyExists)
+
+		err = rootMetadata.DeletePropagationDirective("other-test")
+		assert.NoError(t, err)
+
 		err = rootMetadata.DeletePropagationDirective("test")
 		assert.Nil(t, err)
 
@@ -389,7 +412,7 @@ func TestRootMetadataUnmarshalling(t *testing.T) {
 
 	verifier, err := ssh.NewVerifierFromKey(sslibKeyO)
 	if err != nil {
-		t.Fatal()
+		t.Fatal(err)
 	}
 	signer := &ssh.Signer{
 		Verifier: verifier,
@@ -793,6 +816,18 @@ func TestGetRootPrincipals(t *testing.T) {
 		assert.Nil(t, rootPrincipals)
 	})
 
+	t.Run("root role names a principal that is not declared", func(t *testing.T) {
+		rootMetadata := initialTestRootMetadata(t)
+		rootMetadata.addRole(tuf.RootRoleName, Role{
+			PrincipalIDs: set.NewSetFromItems("undeclared-principal"),
+			Threshold:    1,
+		})
+
+		rootPrincipals, err := rootMetadata.GetRootPrincipals()
+		assert.ErrorIs(t, err, tuf.ErrInvalidRootMetadata)
+		assert.Nil(t, rootPrincipals)
+	})
+
 	t.Run("with person", func(t *testing.T) {
 		rootMetadata := initialTestRootMetadata(t)
 
@@ -839,6 +874,18 @@ func TestGetPrimaryRuleFilePrincipals(t *testing.T) {
 		assert.Nil(t, rootPrincipals)
 	})
 
+	t.Run("targets role names a principal that is not declared", func(t *testing.T) {
+		rootMetadata := initialTestRootMetadata(t)
+		rootMetadata.addRole(tuf.TargetsRoleName, Role{
+			PrincipalIDs: set.NewSetFromItems("undeclared-principal"),
+			Threshold:    1,
+		})
+
+		principals, err := rootMetadata.GetPrimaryRuleFilePrincipals()
+		assert.ErrorIs(t, err, tuf.ErrInvalidRootMetadata)
+		assert.Nil(t, principals)
+	})
+
 	t.Run("with person", func(t *testing.T) {
 		rootMetadata := initialTestRootMetadata(t)
 
@@ -872,6 +919,17 @@ func TestGetGitHubAppPrincipals(t *testing.T) {
 		rootPrincipals, err := rootMetadata.GetGitHubAppPrincipals(tuf.GitHubAppRoleName)
 		assert.ErrorIs(t, err, tuf.ErrGitHubAppInformationNotFoundInRoot)
 		assert.Nil(t, rootPrincipals)
+	})
+
+	t.Run("app entry names a principal that is not declared", func(t *testing.T) {
+		rootMetadata := initialTestRootMetadata(t)
+		err := rootMetadata.AddGitHubAppPrincipal(tuf.GitHubAppRoleName, key)
+		assert.NoError(t, err)
+		rootMetadata.GitHubApps[tuf.GitHubAppRoleName].PrincipalIDs = set.NewSetFromItems("undeclared-principal")
+
+		principals, err := rootMetadata.GetGitHubAppPrincipals(tuf.GitHubAppRoleName)
+		assert.ErrorIs(t, err, tuf.ErrInvalidRootMetadata)
+		assert.Nil(t, principals)
 	})
 }
 

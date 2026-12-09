@@ -12,8 +12,8 @@ import (
 	"github.com/charmbracelet/bubbles/list"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/exp/teatest"
-	"github.com/gittuf/gittuf/internal/cmd/policy/persistent"
 	"github.com/gittuf/gittuf/pkg/gitinterface"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -34,9 +34,9 @@ func TestTrustScreenMenuSelectionAndRendering(t *testing.T) {
 	gitinterface.CreateTestGitRepository(t, tmpDir, false)
 
 	o := &options{
-		readOnly:  true,
-		targetRef: "policy",
-		p:         &persistent.Options{SigningKey: "dummy-key"},
+		readOnly:   true,
+		targetRef:  "policy",
+		signingKey: "dummy-key",
 	}
 
 	m := initialModel(context.Background(), o)
@@ -45,17 +45,13 @@ func TestTrustScreenMenuSelectionAndRendering(t *testing.T) {
 
 	// Test View rendering
 	viewStr := s.View(&m)
-	if !strings.Contains(viewStr, "Home › Trust") {
-		t.Errorf("expected view to contain header Home › Trust, got %q", viewStr)
-	}
+	assert.Contains(t, viewStr, "Home › Trust")
 
 	// Test selecting "View Global Rules"
 	selectItemByTitle(t, &s.trustScreenList, "View Global Rules")
 	updatedModel, _ := s.Update(tea.KeyMsg{Type: tea.KeyEnter}, &m)
 	resModel := updatedModel.(model)
-	if resModel.screen != screenTrustGlobalRules {
-		t.Errorf("expected screenTrustGlobalRules (%v), got %v", screenTrustGlobalRules, resModel.screen)
-	}
+	assert.Equal(t, screenTrustGlobalRules, resModel.screen)
 }
 
 func TestTrustScreenInteractiveNavigation(t *testing.T) {
@@ -64,9 +60,9 @@ func TestTrustScreenInteractiveNavigation(t *testing.T) {
 	gitinterface.CreateTestGitRepository(t, tmpDir, false)
 
 	o := &options{
-		readOnly:  true,
-		targetRef: "policy",
-		p:         &persistent.Options{SigningKey: "dummy-key"},
+		readOnly:   true,
+		targetRef:  "policy",
+		signingKey: "dummy-key",
 	}
 
 	m := initialModel(context.Background(), o)

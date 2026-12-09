@@ -12,7 +12,6 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-	trustpolicyopts "github.com/gittuf/gittuf/experimental/gittuf/options/trustpolicy"
 )
 
 type policyLifecycleScreen struct {
@@ -246,23 +245,18 @@ func handlePolicyLifecycleCommand(m *model, action string, policyName string, re
 		}
 	}
 
-	opts := []trustpolicyopts.Option{}
-	if m.options.p != nil && m.options.p.WithRSLEntry {
-		opts = append(opts, trustpolicyopts.WithRSLEntry())
-	}
-
 	var successMsg string
 	runFn := func() error {
 		switch action {
 		case "Initialize Policy":
 			successMsg = fmt.Sprintf("Successfully initialized policy %q.", policyName)
-			return m.repo.InitializeTargets(m.ctx, m.signer, policyName, true, opts...)
+			return m.repo.InitializeTargets(m.ctx, m.signer, policyName, true)
 		case "Increment Version":
 			successMsg = fmt.Sprintf("Successfully incremented policy version for %q.", policyName)
-			return m.repo.IncrementTargetsVersion(m.ctx, m.signer, policyName, true, opts...)
+			return m.repo.IncrementTargetsVersion(m.ctx, m.signer, policyName, true)
 		case "Sign Policy":
 			successMsg = fmt.Sprintf("Successfully signed policy %q.", policyName)
-			return m.repo.SignTargets(m.ctx, m.signer, policyName, true, opts...)
+			return m.repo.SignTargets(m.ctx, m.signer, policyName, true)
 		case "Stage Changes":
 			if localOnly {
 				successMsg = "Successfully staged policy changes locally."

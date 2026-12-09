@@ -317,7 +317,12 @@ func (r *RootMetadata) GetRootPrincipals() ([]tuf.Principal, error) {
 
 	principals := make([]tuf.Principal, 0, role.PrincipalIDs.Len())
 	for _, id := range role.PrincipalIDs.Contents() {
-		principals = append(principals, r.Principals[id])
+		principal, has := r.Principals[id]
+		if !has {
+			return nil, tuf.ErrInvalidRootMetadata
+		}
+
+		principals = append(principals, principal)
 	}
 
 	return principals, nil
@@ -344,7 +349,12 @@ func (r *RootMetadata) GetPrimaryRuleFilePrincipals() ([]tuf.Principal, error) {
 
 	principals := make([]tuf.Principal, 0, role.PrincipalIDs.Len())
 	for _, id := range role.PrincipalIDs.Contents() {
-		principals = append(principals, r.Principals[id])
+		principal, has := r.Principals[id]
+		if !has {
+			return nil, tuf.ErrInvalidRootMetadata
+		}
+
+		principals = append(principals, principal)
 	}
 
 	return principals, nil
@@ -372,7 +382,12 @@ func (r *RootMetadata) GetGitHubAppPrincipals(appName string) ([]tuf.Principal, 
 
 	principals := make([]tuf.Principal, 0, entry.PrincipalIDs.Len())
 	for _, id := range entry.PrincipalIDs.Contents() {
-		principals = append(principals, r.Principals[id])
+		principal, has := r.Principals[id]
+		if !has {
+			return nil, tuf.ErrInvalidRootMetadata
+		}
+
+		principals = append(principals, principal)
 	}
 
 	return principals, nil
@@ -608,20 +623,29 @@ func (r *RootMetadata) AddPropagationDirective(directive tuf.PropagationDirectiv
 // UpdatePropagationDirective updates a propagation directive in the root
 // metadata.
 func (r *RootMetadata) UpdatePropagationDirective(directive tuf.PropagationDirective) error {
-	updatedPropagationDirectives := []tuf.PropagationDirective{}
-	found := false
-
 	if len(r.Propagations) == 0 {
 		return tuf.ErrPropagationDirectiveNotFound
 	}
+
+	updatedPropagationDirectives := []tuf.PropagationDirective{}
+	found := false
 
 	for _, oldPropagationDirective := range r.Propagations {
 		if oldPropagationDirective.GetName() == directive.GetName() {
 			found = true
 			updatedPropagationDirectives = append(updatedPropagationDirectives, directive)
-		} else {
-			updatedPropagationDirectives = append(updatedPropagationDirectives, oldPropagationDirective)
+			continue
 		}
+
+		if oldPropagationDirective.GetUpstreamRepository() == directive.GetUpstreamRepository() &&
+			oldPropagationDirective.GetUpstreamReference() == directive.GetUpstreamReference() &&
+			oldPropagationDirective.GetUpstreamPath() == directive.GetUpstreamPath() &&
+			oldPropagationDirective.GetDownstreamReference() == directive.GetDownstreamReference() &&
+			oldPropagationDirective.GetDownstreamPath() == directive.GetDownstreamPath() {
+			return tuf.ErrPropagationDirectiveAlreadyExists
+		}
+
+		updatedPropagationDirectives = append(updatedPropagationDirectives, oldPropagationDirective)
 	}
 
 	if !found {

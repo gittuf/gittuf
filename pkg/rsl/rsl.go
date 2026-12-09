@@ -298,6 +298,10 @@ func (a *AnnotationEntry) GetID() githash.Hash {
 // is 0 (unset), the current entry's number is set to 1. The numbering starts
 // from 1 as 0 is used to signal the lack of numbering.
 func (a *AnnotationEntry) Commit(storer gitstore.Storer, sign bool) error {
+	if len(a.RSLEntryIDs) == 0 {
+		return fmt.Errorf("%w: annotation must refer to at least one entry", ErrInvalidRSLEntry)
+	}
+
 	// Check if referred entries exist in the RSL namespace.
 	for _, id := range a.RSLEntryIDs {
 		if _, err := GetEntry(storer, id); err != nil {
@@ -326,6 +330,10 @@ func (a *AnnotationEntry) Commit(storer gitstore.Storer, sign bool) error {
 // the parent entry's number is 0 (unset), the current entry's number is set to
 // 1. The numbering starts from 1 as 0 is used to signal the lack of numbering.
 func (a *AnnotationEntry) CommitUsingSpecificKey(storer gitstore.Storer, signingKeyBytes []byte) error {
+	if len(a.RSLEntryIDs) == 0 {
+		return fmt.Errorf("%w: annotation must refer to at least one entry", ErrInvalidRSLEntry)
+	}
+
 	// Check if referred entries exist in the RSL namespace.
 	for _, id := range a.RSLEntryIDs {
 		if _, err := GetEntry(storer, id); err != nil {
@@ -427,6 +435,10 @@ func (a *AnnotationEntry) createCommitMessage(includeNumber bool) (string, error
 // producing a legacy unnumbered entry. It exists to exercise the RSL's support
 // for repositories that transition from unnumbered to numbered entries.
 func (a *AnnotationEntry) CommitWithoutNumber(storer gitstore.Storer) error {
+	if len(a.RSLEntryIDs) == 0 {
+		return fmt.Errorf("%w: annotation must refer to at least one entry", ErrInvalidRSLEntry)
+	}
+
 	// Check if referred entries exist in the RSL namespace.
 	for _, id := range a.RSLEntryIDs {
 		if _, err := GetEntry(storer, id); err != nil {
@@ -598,12 +610,12 @@ func GetEntry(storer gitstore.Storer, entryID githash.Hash) (Entry, error) {
 		return entry, nil
 	}
 
-	commitMessage, err := storer.GetCommitMessage(entryID)
+	commitInfo, err := storer.GetCommitInfo(entryID)
 	if err != nil {
 		return nil, errors.Join(ErrRSLEntryNotFound, err)
 	}
 
-	entry, err = parseRSLEntryText(entryID, commitMessage)
+	entry, err = parseRSLEntryText(entryID, commitInfo.Message)
 	if err != nil {
 		return nil, err
 	}
@@ -621,20 +633,20 @@ func GetParentForEntry(storer gitstore.Storer, entry Entry) (Entry, error) {
 		return GetEntry(storer, parentID)
 	}
 
-	parentIDs, err := storer.GetCommitParentIDs(entry.GetID())
+	commitInfo, err := storer.GetCommitInfo(entry.GetID())
 	if err != nil {
 		return nil, err
 	}
 
-	if parentIDs == nil {
+	if commitInfo.ParentIDs == nil {
 		return nil, ErrRSLEntryNotFound
 	}
 
-	if len(parentIDs) > 1 {
+	if len(commitInfo.ParentIDs) > 1 {
 		return nil, ErrRSLBranchDetected
 	}
 
-	parentID = parentIDs[0]
+	parentID = commitInfo.ParentIDs[0]
 	parentEntry, err := GetEntry(storer, parentID)
 	if err != nil {
 		return nil, err
@@ -747,7 +759,7 @@ func GetLatestReferenceUpdaterEntry(storer gitstore.Storer, opts ...GetLatestRef
 		return nil, nil, ErrInvalidGetLatestReferenceUpdaterEntryOptions
 	}
 	if options.BeforeEntryNumber != 0 && options.UntilEntryNumber != 0 && options.BeforeEntryNumber < options.UntilEntryNumber {
-		slog.Debug(fmt.Sprintf("Cannot search for entry before entry number %d and until entry number %d, aborting...", options.BeforeEntryNumber, options.UntilEntryNumber))
+		slog.Debug("Cannot search for entry before entry number and until entry number, aborting", "beforeEntryNumber", options.BeforeEntryNumber, "untilEntryNumber", options.UntilEntryNumber)
 		return nil, nil, ErrInvalidGetLatestReferenceUpdaterEntryOptions
 	}
 	if options.IsReferenceEntry && options.IsPropagationEntryForRepository != "" {
@@ -769,7 +781,7 @@ func GetLatestReferenceUpdaterEntry(storer gitstore.Storer, opts ...GetLatestRef
 			return nil, nil, ErrCannotUseEntryNumberFilter
 		}
 	} else if options.UntilEntryNumber != 0 && iteratorT.GetNumber() < options.UntilEntryNumber {
-		slog.Debug(fmt.Sprintf("Latest entry's number %d is less than the until number condition %d, aborting...", iteratorT.GetNumber(), options.UntilEntryNumber))
+		slog.Debug("Latest entry's number is less than the until number condition, aborting", "currentEntryNumber", iteratorT.GetNumber(), "untilEntryNumber", options.UntilEntryNumber)
 		return nil, nil, ErrInvalidUntilEntryNumberCondition
 	}
 
@@ -791,7 +803,7 @@ func GetLatestReferenceUpdaterEntry(storer gitstore.Storer, opts ...GetLatestRef
 			}
 		}
 
-		slog.Debug(fmt.Sprintf("Found entry '%s' matching before condition...", iteratorT.GetID().String()))
+		slog.Debug("Found entry matching before condition", "entryID", iteratorT.GetID().String())
 
 		// we've found the before anchor entry, track it if it's an
 		// annotation
@@ -964,10 +976,10 @@ func SkipAllInvalidReferenceEntriesForRef(storer gitstore.Storer, targetRef stri
 			}
 
 			if !isAncestor {
-				slog.Debug(fmt.Sprintf("For target ref %s, found RSL entry '%s' pointing to a commit, '%s', that does not exist in the target ref.", targetRef, entry.ID, entry.TargetID))
+				slog.Debug("For target ref, found RSL entry pointing to a commit that does not exist in the target ref", "targetRef", targetRef, "entryID", entry.ID, "entryTargetID", entry.TargetID)
 				entriesToSkip = append(entriesToSkip, entry.ID)
 			} else {
-				slog.Debug(fmt.Sprintf("For target ref %s, found RSL entry '%s' pointing to a commit, '%s', that exists in the target ref. No more commits to skip.", targetRef, entry.ID, entry.TargetID))
+				slog.Debug("For target ref, found RSL entry pointing to a commit that exists in the target ref, no more commits to skip", "targetRef", targetRef, "entryID", entry.ID, "entryTargetID", entry.TargetID)
 				break
 			}
 		}

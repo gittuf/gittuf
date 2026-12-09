@@ -5,21 +5,31 @@ package tui
 
 import (
 	"context"
+	"fmt"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/gittuf/gittuf/internal/cmd/policy/persistent"
+	"github.com/gittuf/gittuf/experimental/gittuf"
+
 	"github.com/gittuf/gittuf/internal/policy"
 	"github.com/spf13/cobra"
 )
 
 type options struct {
-	p          *persistent.Options
+	signingKey string
 	policyName string
 	targetRef  string
 	readOnly   bool
 }
 
 func (o *options) AddFlags(cmd *cobra.Command) {
+	cmd.Flags().StringVarP(
+		&o.signingKey,
+		"signing-key",
+		"k",
+		"",
+		fmt.Sprintf("signing key to use to sign policy metadata (path to SSH key, \"%s<fingerprint>\" for GPG, \"%s\" for Sigstore)", gittuf.GPGKeyPrefix, gittuf.FulcioPrefix),
+	)
+
 	cmd.Flags().StringVar(
 		&o.targetRef,
 		"target-ref",
@@ -46,8 +56,8 @@ func (o *options) Run(cmd *cobra.Command, _ []string) error {
 	return startTUI(cmd.Context(), o)
 }
 
-func New(persistent *persistent.Options) *cobra.Command {
-	o := &options{p: persistent}
+func New() *cobra.Command {
+	o := &options{}
 	cmd := &cobra.Command{
 		Use:               "tui",
 		Short:             "Start the TUI for gittuf",
@@ -55,7 +65,6 @@ func New(persistent *persistent.Options) *cobra.Command {
 		RunE:              o.Run,
 		DisableAutoGenTag: true,
 	}
-	persistent.AddPersistentFlags(cmd)
 	o.AddFlags(cmd)
 
 	return cmd

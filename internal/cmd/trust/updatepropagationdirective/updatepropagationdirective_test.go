@@ -13,6 +13,7 @@ import (
 	trustpolicyopts "github.com/gittuf/gittuf/experimental/gittuf/options/trustpolicy"
 	"github.com/gittuf/gittuf/internal/cmd"
 	"github.com/gittuf/gittuf/internal/cmd/trust/persistent"
+	"github.com/gittuf/gittuf/internal/dev"
 	artifacts "github.com/gittuf/gittuf/internal/testartifacts"
 	"github.com/gittuf/gittuf/pkg/gitinterface"
 	"github.com/stretchr/testify/assert"
@@ -20,6 +21,24 @@ import (
 )
 
 func TestUpdatePropagationDirective(t *testing.T) {
+	t.Run("not in dev mode", func(t *testing.T) {
+		t.Setenv(dev.DevModeKey, "0")
+		pOpts := &persistent.Options{
+			SigningKey: "dummy-key",
+		}
+
+		_, _, _, err := cmd.ExecuteCommandC(New(pOpts),
+			"--name", "test-directive",
+			"--from-repository", "origin",
+			"--from-reference", "refs/heads/main",
+			"--into-reference", "refs/heads/main",
+			"--into-path", "bar",
+		)
+		assert.ErrorIs(t, err, dev.ErrNotInDevMode)
+	})
+
+	t.Setenv(dev.DevModeKey, "1")
+
 	t.Run("no repository", func(t *testing.T) {
 		tmpDir := t.TempDir()
 
