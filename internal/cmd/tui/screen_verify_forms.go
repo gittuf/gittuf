@@ -82,7 +82,7 @@ func (s *verifyRefScreen) handleSubmit(m *model) (tea.Model, tea.Cmd) {
 			defer pw.Close()
 
 			opts := []verifyopts.Option{}
-			err := m.repo.VerifyRef(m.ctx, targetRef, opts...)
+			_, err := m.repo.VerifyRef(m.ctx, targetRef, opts...)
 
 			// Reset logger
 			slog.SetDefault(slog.New(logging.NewHandler(os.Stderr, slog.LevelInfo)))
