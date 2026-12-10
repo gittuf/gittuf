@@ -25,6 +25,8 @@ func (s *homeScreen) Update(msg tea.Msg, m *model) (tea.Model, tea.Cmd) {
 					m.screen = screenTrust
 				case "Verify":
 					m.screen = screenVerify
+				case "History":
+					return *m, s.openHistory(m)
 				}
 			}
 			return *m, nil
@@ -33,6 +35,17 @@ func (s *homeScreen) Update(msg tea.Msg, m *model) (tea.Model, tea.Cmd) {
 
 	s.choiceList, cmd = s.choiceList.Update(msg)
 	return *m, cmd
+}
+
+// openHistory switches to the RSL history screen and starts reading the RSL.
+func (s *homeScreen) openHistory(m *model) tea.Cmd {
+	m.errorMsg = ""
+	if m.repo == nil {
+		m.errorMsg = "Cannot read the RSL: the repository is not loaded."
+		return nil
+	}
+	m.screen = screenRSL
+	return m.rslScreen.open(m.repo.GetStorer())
 }
 
 func (s *homeScreen) View(m *model) string {

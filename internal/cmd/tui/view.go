@@ -600,6 +600,9 @@ func (m model) View() string {
 	case screenVerifyMergeableForm:
 		return m.verifyMergeableScreen.View(&m)
 
+	case screenRSL, screenRSLDetail:
+		return m.rslScreen.View(&m)
+
 	default:
 		view = "Unknown screen"
 	}
