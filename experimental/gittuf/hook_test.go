@@ -6,6 +6,7 @@ package gittuf
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/gittuf/gittuf/pkg/gitinterface"
@@ -62,5 +63,31 @@ func TestUpdatePrePushHook(t *testing.T) {
 		content, err := os.ReadFile(hookFile)
 		assert.NoError(t, err)
 		assert.Equal(t, []byte("new hook script"), content)
+	})
+
+	t.Run("force overwrite non-executable hook", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		repo := gitinterface.CreateTestGitRepository(t, tmpDir, false)
+
+		r := &Repository{r: newStorer(repo)}
+
+		hookFile := filepath.Join(repo.GetGitDir(), "hooks", "pre-push")
+		err := os.WriteFile(hookFile, []byte("existing hook script"), 0o644) // nolint:gosec
+		require.NoError(t, err)
+
+		err = r.UpdateGitHook(HookPrePush, []byte("new hook script"), true)
+		assert.NoError(t, err)
+
+		content, err := os.ReadFile(hookFile)
+		assert.NoError(t, err)
+		assert.Equal(t, []byte("new hook script"), content)
+
+		if runtime.GOOS == "windows" {
+			t.Skip("Unix file permissions are not supported on Windows")
+		}
+
+		info, err := os.Stat(hookFile)
+		require.NoError(t, err)
+		assert.Equal(t, os.FileMode(0o700), info.Mode().Perm())
 	})
 }
