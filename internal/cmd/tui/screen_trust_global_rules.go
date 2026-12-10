@@ -189,9 +189,15 @@ func (s *trustGlobalRulesScreen) handleGlobalFormSubmit(m *model) (tea.Model, te
 
 	parts := splitAndTrim(s.inputs[2].Value())
 	thr := 0
-	if s.inputs[1].Value() == tuf.GlobalRuleThresholdType {
-		thr, _ = strconv.Atoi(s.inputs[3].Value())
+	if strings.TrimSpace(s.inputs[1].Value()) == tuf.GlobalRuleThresholdType {
+		var err error
+		thr, err = strconv.Atoi(strings.TrimSpace(s.inputs[3].Value()))
+		if err != nil || thr <= 0 {
+			m.errorMsg = "Threshold must be a positive integer"
+			return *m, nil
+		}
 	}
+	m.errorMsg = ""
 	gr := globalRule{
 		ruleName:     s.inputs[0].Value(),
 		ruleType:     s.inputs[1].Value(),

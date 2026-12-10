@@ -199,7 +199,12 @@ func (s *policyRulesScreen) handlePolicyFormSubmit(m *model) (tea.Model, tea.Cmd
 		return *m, nil
 	}
 
-	thr, _ := strconv.Atoi(s.inputs[3].Value())
+	thr, err := strconv.Atoi(strings.TrimSpace(s.inputs[3].Value()))
+	if err != nil || thr <= 0 {
+		m.errorMsg = "Threshold must be a positive integer"
+		return *m, nil
+	}
+	m.errorMsg = ""
 	r := rule{
 		name:      s.inputs[0].Value(),
 		pattern:   s.inputs[1].Value(),
@@ -209,7 +214,6 @@ func (s *policyRulesScreen) handlePolicyFormSubmit(m *model) (tea.Model, tea.Cmd
 	authorizedKeys := splitAndTrim(s.inputs[2].Value())
 	protectedNamespaces := splitAndTrim(s.inputs[1].Value())
 
-	var err error
 	switch m.screen {
 	case screenPolicyAddRule:
 		err = repoAddRule(m.ctx, m.options, r, authorizedKeys, protectedNamespaces)
