@@ -322,10 +322,9 @@ func (r *Repository) CreateSubtreeFromUpstreamRepository(upstream *Repository, u
 		if head == localRef {
 			worktree := strings.TrimSuffix(r.gitDirPath, ".git") // TODO: this doesn't support detached git dir
 
-			if _, err := r.executor("restore", "--staged", localPath).withDir(worktree).executeString(); err != nil {
-				return nil, err
-			}
-			if _, err := r.executor("restore", localPath).withDir(worktree).executeString(); err != nil {
+			// Restore both together so deleted paths are still in the index
+			// when Git removes them from the worktree.
+			if _, err := r.executor("restore", "--source", commitID.String(), "--staged", "--worktree", "--", localPath).withDir(worktree).executeString(); err != nil {
 				return nil, err
 			}
 		}
