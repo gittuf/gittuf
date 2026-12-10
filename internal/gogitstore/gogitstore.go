@@ -392,8 +392,20 @@ func (s *Storer) GetTagTarget(tagID githash.Hash) (githash.Hash, error) {
 	// Check the stored type before decoding, so a tag that fails to decode is
 	// an error rather than its own target. Like Git, reject a tag whose type
 	// header does not match the object it points to.
+	//
+	// A tag cannot contain its own hash, so a cycle exists only when objects
+	// are stored under IDs that do not match their contents. Git rejects such
+	// objects with a hash mismatch, but go-git does not check, so track the IDs
+	// seen to stop a cycle from being peeled forever. There is no depth limit
+	// beyond that: rev-parse <id>^{} peels arbitrarily long chains.
 	claimedType := plumbing.AnyObject
+	seen := make(map[plumbing.Hash]struct{})
 	for {
+		if _, ok := seen[id]; ok {
+			return s.ZeroHash(), fmt.Errorf("unable to resolve tag's target ID: tag cycle detected at '%s'", id.String())
+		}
+		seen[id] = struct{}{}
+
 		target, err := fromGoGit(id)
 		if err != nil {
 			return s.ZeroHash(), err
