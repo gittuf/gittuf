@@ -175,7 +175,9 @@ func TestAuthorize(t *testing.T) {
 		signer, err := gittuf.LoadSigner(repo, keyPath)
 		require.NoError(t, err)
 
-		require.NoError(t, repo.AddReferenceAuthorization(t.Context(), signer, targetTagRef, fromRef, false))
+		// The authorization must be recorded in the RSL so that it is visible
+		// to the revoke, which loads attestations via the RSL
+		require.NoError(t, repo.AddReferenceAuthorization(t.Context(), signer, targetTagRef, fromRef, false, attestopts.WithRSLEntry()))
 
 		pOpts := &persistent.Options{
 			SigningKey: keyPath,
