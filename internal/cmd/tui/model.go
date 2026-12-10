@@ -56,6 +56,8 @@ const (
 	screenVerify                                   // Menu for Verify operations
 	screenVerifyRefForm                            // Form: verify reference
 	screenVerifyMergeableForm                      // Form: verify mergeability
+	screenRSL                                      // Reference State Log entry list
+	screenRSLDetail                                // Details of a selected RSL entry
 	screenHelp                                     // Generic help screen displaying keybindings.
 )
 
@@ -100,6 +102,7 @@ type model struct {
 	verifyScreen               verifyScreen
 	verifyRefScreen            verifyRefScreen
 	verifyMergeableScreen      verifyMergeableScreen
+	rslScreen                  rslScreen
 	cursorMode                 cursor.Mode
 	repo                       *gittuf.Repository
 	signer                     dsse.SignerVerifier
@@ -326,6 +329,7 @@ func initialModel(ctx context.Context, o *options) model {
 				item{title: "Policy", desc: "View and manage gittuf Policy"},
 				item{title: "Trust", desc: "View and manage gittuf Root of Trust"},
 				item{title: "Verify", desc: "Verify references and mergeability"},
+				item{title: "History", desc: "Browse the Reference State Log (RSL)"},
 			}, delegate),
 		},
 		policyScreen: policyScreen{
@@ -376,6 +380,9 @@ func initialModel(ctx context.Context, o *options) model {
 				item{title: "Verify Mergeability", desc: "Check if a feature branch can be merged"},
 				item{title: "Verify Network", desc: "Verify state of network repositories"},
 			}, delegate),
+		},
+		rslScreen: rslScreen{
+			list: newMenuList("Reference State Log", []list.Item{}, delegate),
 		},
 	}
 
@@ -442,6 +449,7 @@ func (m *model) resizeLists() {
 	m.trustGitHubAppScreen.operationList.SetSize(innerWidth, innerHeight)
 	m.trustRepoNetworkScreen.operationList.SetSize(innerWidth, innerHeight)
 	m.verifyScreen.choiceList.SetSize(innerWidth, innerHeight)
+	m.rslScreen.resize(contentSize(m))
 }
 
 // loadRepoCmd performs all heavy TUI initialization asynchronously and sends
@@ -528,6 +536,10 @@ func (m *model) currentScreenTitle() string {
 		return "Home › Verify › Ref"
 	case screenVerifyMergeableForm:
 		return "Home › Verify › Mergeable"
+	case screenRSL:
+		return "Home › History"
+	case screenRSLDetail:
+		return "Home › History › Entry"
 	case screenHelp:
 		return "Help"
 	default:

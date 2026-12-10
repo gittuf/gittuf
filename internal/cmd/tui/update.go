@@ -64,6 +64,12 @@ func (m model) updateInternal(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
+	case rslPageMsg:
+		if m.rslScreen.applyPage(msg) && msg.err != nil {
+			m.errorMsg = fmt.Sprintf("Reading the RSL failed: %v", msg.err)
+		}
+		return m, nil
+
 	case spinner.TickMsg:
 		if m.screen == screenLoading || m.verifying {
 			m.spinner, cmd = m.spinner.Update(msg)
@@ -240,6 +246,10 @@ func (m model) updateInternal(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.screen = screenTrust
 			case screenVerifyRefForm, screenVerifyMergeableForm:
 				m.screen = screenVerify
+			case screenRSL:
+				m.screen = screenChoice
+			case screenRSLDetail:
+				m.screen = screenRSL
 			}
 			return m, nil
 		}
@@ -277,6 +287,8 @@ func (m model) updateInternal(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.verifyRefScreen.Update(msg, &m)
 		case screenVerifyMergeableForm:
 			return m.verifyMergeableScreen.Update(msg, &m)
+		case screenRSL, screenRSLDetail:
+			return m.rslScreen.Update(msg, &m)
 		}
 	}
 
@@ -315,6 +327,8 @@ func (m model) updateInternal(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.verifyRefScreen.Update(msg, &m)
 	case screenVerifyMergeableForm:
 		return m.verifyMergeableScreen.Update(msg, &m)
+	case screenRSL, screenRSLDetail:
+		return m.rslScreen.Update(msg, &m)
 	}
 
 	return m, cmd

@@ -57,6 +57,15 @@ func (s *helpScreen) helpEntries(readOnly bool) [][2]string {
 				[2]string{"d", "Delete global rule"},
 			)
 		}
+	case screenRSL:
+		entries = append(entries,
+			[2]string{"Enter", "View entry details"},
+			[2]string{"f", "Cycle ref filter"},
+			[2]string{"g", "Show or hide gittuf refs"},
+			[2]string{"m", "Load more entries"},
+		)
+	case screenRSLDetail:
+		entries = [][2]string{{"↑ ↓ / PgUp PgDn", "Scroll"}}
 	case screenLoading:
 		entries = append(entries, [2]string{"Enter", "Select"})
 		if !readOnly {
