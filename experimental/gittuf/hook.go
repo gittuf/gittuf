@@ -52,6 +52,17 @@ func (r *Repository) UpdateGitHook(hookType HookType, content []byte, force bool
 		}
 	}
 
+	if hookExists {
+		// Remove the existing hook so the new file is created with the
+		// expected permissions. os.WriteFile only applies the mode when it
+		// creates a file, so an existing non-executable hook would remain
+		// non-executable.
+		slog.Debug("Removing existing hook...")
+		if err := os.Remove(hookFile); err != nil {
+			return fmt.Errorf("removing existing %s hook: %w", hookType, err)
+		}
+	}
+
 	slog.Debug("Writing hooks...")
 	if err := os.WriteFile(hookFile, content, 0o700); err != nil { // nolint:gosec
 		return fmt.Errorf("writing %s hook: %w", hookType, err)
