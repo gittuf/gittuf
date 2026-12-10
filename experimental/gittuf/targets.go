@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	trustpolicyopts "github.com/gittuf/gittuf/experimental/gittuf/options/trustpolicy"
+	"github.com/gittuf/gittuf/internal/common/set"
 	"github.com/gittuf/gittuf/internal/policy"
 	policyopts "github.com/gittuf/gittuf/internal/policy/options/policy"
 	"github.com/gittuf/gittuf/internal/signerverifier/dsse"
@@ -179,6 +181,23 @@ func (r *Repository) UpdateDelegation(ctx context.Context, signer sslibdsse.Sign
 		return err
 	}
 
+	for _, rule := range targetsMetadata.GetRules() {
+		if rule.ID() != ruleName {
+			continue
+		}
+		if strings.HasPrefix(ruleName, tuf.GittufPrefix) {
+			break
+		}
+		requestedPrincipals := set.NewSetFromItems(authorizedPrincipalIDs...)
+		if rule.GetPrincipalIDs().Equal(requestedPrincipals) &&
+			slices.Equal(rule.GetProtectedNamespaces(), rulePatterns) &&
+			rule.GetThreshold() == threshold {
+			slog.Info("Rule is already set to the requested values, exiting...")
+			return nil
+		}
+		break
+	}
+
 	slog.Debug("Updating rule in rule file...")
 	if err := targetsMetadata.UpdateRule(ruleName, authorizedPrincipalIDs, rulePatterns, threshold); err != nil {
 		return err
@@ -218,6 +237,19 @@ func (r *Repository) ReorderDelegations(ctx context.Context, signer sslibdsse.Si
 	targetsMetadata, err := state.GetTargetsMetadata(targetsRoleName, true)
 	if err != nil {
 		return err
+	}
+
+	currentRuleNames := make([]string, 0)
+	for _, rule := range targetsMetadata.GetRules() {
+		if rule.ID() == tuf.AllowRuleName {
+			continue
+		}
+		currentRuleNames = append(currentRuleNames, rule.ID())
+	}
+
+	if slices.Equal(currentRuleNames, ruleNames) {
+		slog.Info("Rules are already in the requested order, exiting...")
+		return nil
 	}
 
 	slog.Debug("Reordering rules in rule file...")
