@@ -6,6 +6,7 @@ package gittuf
 import (
 	"testing"
 
+	"github.com/gittuf/gittuf/internal/common"
 	"github.com/gittuf/gittuf/internal/common/set"
 	"github.com/gittuf/gittuf/internal/policy"
 	"github.com/gittuf/gittuf/internal/signerverifier/gpg"
@@ -20,8 +21,10 @@ import (
 func TestInitializeTargets(t *testing.T) {
 	rootSigner := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
 	targetsSigner := setupSSHKeysForSigning(t, targetsKeyBytes, targetsPubKeyBytes)
+	targetsPQCSigner := setupSSHKeysForSigning(t, rootPQCKeyBytes, rootPQCPubKeyBytes)
 
 	targetsKey := tufv01.NewKeyFromSSLibKey(targetsSigner.MetadataKey())
+	targetsPQCKey := tufv01.NewKeyFromSSLibKey(targetsSigner.MetadataKey())
 
 	t.Run("successful initialization", func(t *testing.T) {
 		// The helper also runs InitializeTargets for this test
@@ -32,6 +35,33 @@ func TestInitializeTargets(t *testing.T) {
 		}
 
 		if err := r.InitializeTargets(testCtx, targetsSigner, policy.TargetsRoleName, false); err != nil {
+			t.Fatal(err)
+		}
+
+		err := r.StagePolicy(testCtx, "", true, false)
+		require.Nil(t, err)
+
+		state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		targetsMetadata, err := state.GetTargetsMetadata(policy.TargetsRoleName, false)
+		assert.Nil(t, err)
+		assert.Contains(t, targetsMetadata.GetRules(), tufv02.AllowRule())
+	})
+
+	t.Run("successful initialization with PQC key", func(t *testing.T) {
+		common.CheckPQCSupport(t)
+
+		// The helper also runs InitializeTargets for this test
+		r := createTestRepositoryWithRoot(t, "")
+
+		if err := r.AddTopLevelTargetsKey(testCtx, rootSigner, targetsPQCKey, false); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := r.InitializeTargets(testCtx, targetsPQCSigner, policy.TargetsRoleName, false); err != nil {
 			t.Fatal(err)
 		}
 

@@ -4,7 +4,10 @@
 package common //nolint:revive
 
 import (
+	"crypto/fips140"
 	"fmt"
+	"os/exec"
+	"strings"
 	"testing"
 	"time"
 
@@ -219,4 +222,26 @@ func CreateTestUnsignedTag(t *testing.T, repo *gitinterface.Repository, tagName 
 	}
 
 	return tagID
+}
+
+// CheckPQCSupport checks whether the underlying system supports PQC keys for
+// tests. It queries the SSH binary on the system for support for
+// ssh-mldsa44-ed25519 keys, and checks that GOFIPS is not set to v1.0.0.
+//
+// If any check fails, the test is skipped with a notice advertising the lack
+// of PQC support.
+func CheckPQCSupport(t *testing.T) {
+	if fips140.Enabled() && fips140.Version() == "v1.0.0" {
+		t.Skip("skipping PQC support tests, as GOFIPS is enabled at version v1.0.0")
+	}
+
+	cmd := exec.Command("ssh", "-Q", "key")
+	output, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(string(output), "ssh-mldsa44-ed25519") {
+		t.Skip("skipping PQC support tests, as SSH does not report supporting ssh-mldsa44-ed25519")
+	}
 }

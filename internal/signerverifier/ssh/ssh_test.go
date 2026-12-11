@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gittuf/gittuf/internal/common"
 	artifacts "github.com/gittuf/gittuf/internal/testartifacts"
 	"github.com/secure-systems-lab/go-securesystemslib/signerverifier"
 	"github.com/stretchr/testify/assert"
@@ -21,6 +22,7 @@ func TestSSH(t *testing.T) {
 	keyidRSA := "SHA256:ESJezAOo+BsiEpddzRXS6+wtF16FID4NCd+3gj96rFo"
 	keyidECDSA := "SHA256:oNYBImx035m3rl1Sn/+j5DPrlS9+zXn7k3mjNrC5eto"
 	keyidEd25519 := "SHA256:cewFulOIcROWnolPTGEQXG4q7xvLIn3kNTCMqdfoP4E"
+	keyidMLDSA := "SHA256:k123AQBRQjh8aTf1UdeGIeUmYZnlQx4s9x85WB01QCE"
 
 	tests := []struct {
 		keyName  string
@@ -39,6 +41,8 @@ func TestSSH(t *testing.T) {
 		{"ed25519.pub", artifacts.SSHED25519PublicSSH, keyidEd25519},
 		{"ed25519_enc", artifacts.SSHED25519PrivateEnc, keyidEd25519},
 		{"ed25519_enc.pub", artifacts.SSHED25519PublicSSH, keyidEd25519},
+		{"mldsa", artifacts.SSHMLDSAPrivate, keyidMLDSA},
+		{"mldsa.pub", artifacts.SSHMLDSAPublicSSH, keyidMLDSA},
 	}
 	// Setup tests
 	tmpDir := t.TempDir()
@@ -69,6 +73,10 @@ func TestSSH(t *testing.T) {
 				}
 				t.Setenv("SSH_ASKPASS", scriptPath)
 				t.Setenv("SSH_ASKPASS_REQUIRE", "force")
+			}
+
+			if strings.Contains(test.keyName, "mldsa") {
+				common.CheckPQCSupport(t)
 			}
 
 			keyPath := filepath.Join(tmpDir, test.keyName)
