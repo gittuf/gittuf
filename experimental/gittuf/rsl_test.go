@@ -441,6 +441,47 @@ func TestReconcileLocalRSLWithRemote(t *testing.T) {
 		assert.NotEqual(t, originalRSLTip, currentRSLTip)
 	})
 
+	t.Run("local RSL does not exist", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		remoteR := gitinterface.CreateTestGitRepository(t, tmpDir, false)
+		remoteRepo := &Repository{r: newStorer(remoteR)}
+
+		treeBuilder := gitinterface.NewTreeBuilder(remoteR)
+		emptyTreeHash, err := treeBuilder.WriteTreeFromEntries(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Simulate remote actions
+		if _, err := remoteR.Commit(emptyTreeHash, refName, "Test commit", false); err != nil {
+			t.Fatal(err)
+		}
+		if err := remoteRepo.RecordRSLEntryForReference(testCtx, refName, false, rslopts.WithRecordLocalOnly()); err != nil {
+			t.Fatal(err)
+		}
+
+		// Clone remote repository without fetching the RSL, as in a fresh
+		// `git clone`
+		// TODO: this should be handled by the Repository package
+		localTmpDir := filepath.Join(os.TempDir(), fmt.Sprintf("local-%s", t.Name()))
+		defer os.RemoveAll(localTmpDir) //nolint:errcheck
+		localR, err := gitinterface.CloneAndFetchRepository(tmpDir, localTmpDir, refName, nil, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		localRepo := &Repository{r: newStorer(localR)}
+
+		// Local RSL must not exist yet
+		_, err = localRepo.r.GetReference(rsl.Ref)
+		assert.ErrorIs(t, err, gitinterface.ErrReferenceNotFound)
+
+		err = localRepo.ReconcileLocalRSLWithRemote(testCtx, remoteName, false)
+		assert.Nil(t, err)
+
+		// Local RSL must now exist and match remote
+		assertLocalAndRemoteRefsMatch(t, localR, remoteR, rsl.Ref)
+	})
+
 	t.Run("remote uses gittuf transport prefix", func(t *testing.T) {
 		tmpDir := t.TempDir()
 		remoteR := gitinterface.CreateTestGitRepository(t, tmpDir, false)
