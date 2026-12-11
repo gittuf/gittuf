@@ -119,9 +119,48 @@ func (a *Attestations) SetGitHubPullRequestApprovalAttestation(repo gitstore.Sto
 // request approval attestation. Here, all the pieces of information to load the
 // attestation are known: the change the approval is for as well as the app that
 // observed the approval.
+// The loaded attestation is validated to ensure it is for the requested change,
+// so that an attestation stored at the path of one change cannot be replayed
+// as an approval for another.
 func (a *Attestations) GetGitHubPullRequestApprovalAttestationFor(repo gitstore.Storer, appName, refName, fromRevisionID, targetTreeID string) (*sslibdsse.Envelope, error) {
 	indexPath := GitHubPullRequestApprovalAttestationPath(refName, fromRevisionID, targetTreeID)
-	return a.GetGitHubPullRequestApprovalAttestationForIndexPath(repo, appName, indexPath)
+	env, err := a.GetGitHubPullRequestApprovalAttestationForIndexPath(repo, appName, indexPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := validateGitHubPullRequestApproval(env, refName, fromRevisionID, targetTreeID); err != nil {
+		return nil, err
+	}
+
+	return env, nil
+}
+
+// validateGitHubPullRequestApproval checks that the GitHub pull request
+// approval attestation in env is for the change to refName from
+// fromRevisionID that results in targetTreeID, dispatching on the
+// attestation's predicate type.
+func validateGitHubPullRequestApproval(env *sslibdsse.Envelope, refName, fromRevisionID, targetTreeID string) error {
+	payloadBytes, err := env.DecodeB64Payload()
+	if err != nil {
+		return errors.Join(github.ErrInvalidPullRequestApprovalAttestation, fmt.Errorf("unable to inspect GitHub pull request approval attestation: %w", err))
+	}
+
+	inspectApproval := map[string]any{}
+	if err := json.Unmarshal(payloadBytes, &inspectApproval); err != nil {
+		return errors.Join(github.ErrInvalidPullRequestApprovalAttestation, fmt.Errorf("unable to inspect GitHub pull request approval attestation: %w", err))
+	}
+
+	switch predicateType := inspectApproval["predicate_type"]; predicateType {
+	case githubv01.PullRequestApprovalPredicateType:
+		if err := githubv01.ValidatePullRequestApproval(env, refName, fromRevisionID, targetTreeID); err != nil {
+			return errors.Join(github.ErrInvalidPullRequestApprovalAttestation, fmt.Errorf("GitHub pull request approval attestation does not match expected ref '%s', from revision '%s', target tree '%s': %w", refName, fromRevisionID, targetTreeID, err))
+		}
+	default:
+		return errors.Join(github.ErrInvalidPullRequestApprovalAttestation, fmt.Errorf("unknown GitHub pull request approval predicate type '%v'", predicateType))
+	}
+
+	return nil
 }
 
 // GetGitHubPullRequestApprovalAttestationForReviewID returns the requested

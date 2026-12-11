@@ -5,9 +5,11 @@ package policy
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -16,6 +18,7 @@ import (
 	"github.com/gittuf/gittuf/internal/attestations"
 	authorizationsv01 "github.com/gittuf/gittuf/internal/attestations/authorizations/v01"
 	authorizationsv02 "github.com/gittuf/gittuf/internal/attestations/authorizations/v02"
+	"github.com/gittuf/gittuf/internal/attestations/github"
 	"github.com/gittuf/gittuf/internal/common"
 	"github.com/gittuf/gittuf/internal/common/set"
 	"github.com/gittuf/gittuf/internal/gogitstore"
@@ -4796,4 +4799,103 @@ func getPropagationDirectivesForNetworkRepository(t *testing.T, rootMetadata tuf
 	}
 
 	return directives
+}
+
+func TestVerifyGitHubApprovalReplay(t *testing.T) {
+	refName := "refs/heads/main"
+	featureRefName := "refs/heads/feature"
+	otherRefName := "refs/heads/other"
+	fakeFromID := "1111111111111111111111111111111111111111"
+	fakeTreeID := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+	// plantApproval records env directly in the attestations namespace at the
+	// path for (refName, fromID, treeID), bypassing the validation done by
+	// SetGitHubPullRequestApprovalAttestation, as a tampered attestations
+	// namespace could.
+	plantApproval := func(t *testing.T, repo *gitinterface.Repository, env *sslibdsse.Envelope, refName, fromID, treeID string) {
+		t.Helper()
+
+		envBytes, err := json.Marshal(env)
+		require.Nil(t, err)
+		blobID, err := repo.WriteBlob(envBytes)
+		require.Nil(t, err)
+
+		blobPath := path.Join("code-review-approvals", attestations.GitHubPullRequestApprovalAttestationPath(refName, fromID, treeID), base64.URLEncoding.EncodeToString([]byte(tuf.GitHubAppRoleName)))
+		attestationsTreeID, err := repo.WriteTree([]gitstore.TreeEntry{{Path: blobPath, ID: blobID, Kind: gitstore.KindBlob}})
+		require.Nil(t, err)
+
+		commitID, err := repo.Commit(attestationsTreeID, attestations.Ref, "Plant GitHub pull request approval", false)
+		require.Nil(t, err)
+		require.Nil(t, rsl.NewReferenceEntry(attestations.Ref, commitID).Commit(repo, false))
+	}
+
+	tests := map[string]struct {
+		// approval contents; empty strings are replaced with the values
+		// matching the change being verified
+		approvalRef, approvalFrom, approvalTree string
+		expectReplayRejected                    bool
+	}{
+		"match":         {},
+		"ref-from-tree": {approvalRef: otherRefName, approvalFrom: fakeFromID, approvalTree: fakeTreeID, expectReplayRejected: true},
+		"ref":           {approvalRef: otherRefName, expectReplayRejected: true},
+		"from":          {approvalFrom: fakeFromID, expectReplayRejected: true},
+		"tree":          {approvalTree: fakeTreeID, expectReplayRejected: true},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			repo, _ := createTestRepository(t, createTestStateWithThresholdPolicyAndGitHubAppTrust)
+
+			// We need to change the directory for this test because we
+			// `checkout` for older Git versions, modifying the worktree.
+			t.Chdir(filepath.Join(repo.GetGitDir(), ".."))
+
+			commitIDs := common.AddNTestCommitsToSpecifiedRef(t, repo, featureRefName, 1, gpgKeyBytes)
+			entry := rsl.NewReferenceEntry(featureRefName, commitIDs[0])
+			entryID := common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
+			entry.ID = entryID
+
+			commitInfo, err := repo.GetCommitInfo(commitIDs[0])
+			require.Nil(t, err)
+
+			// The change being verified: refName from zero to commitInfo.TreeID
+			expectedFrom := gitinterface.ZeroHash.String()
+			expectedTree := commitInfo.TreeID.String()
+
+			approvalRef, approvalFrom, approvalTree := refName, expectedFrom, expectedTree
+			if test.approvalRef != "" {
+				approvalRef = test.approvalRef
+			}
+			if test.approvalFrom != "" {
+				approvalFrom = test.approvalFrom
+			}
+			if test.approvalTree != "" {
+				approvalTree = test.approvalTree
+			}
+
+			githubAppApproval, err := attestations.NewGitHubPullRequestApprovalAttestation(approvalRef, approvalFrom, approvalTree, []string{"john.doe"}, nil)
+			require.Nil(t, err)
+
+			// This signer for the GitHub app is trusted in the root setup by
+			// the policy state creator helper, so the approval is validly
+			// signed and only its contents differ from the change.
+			signer := setupSSHKeysForSigning(t, targets1KeyBytes, targets1PubKeyBytes)
+			env, err := dsse.CreateEnvelope(githubAppApproval)
+			require.Nil(t, err)
+			env, err = dsse.SignEnvelope(testCtx, env, signer)
+			require.Nil(t, err)
+
+			// Always place it at the path for the change being verified
+			plantApproval(t, repo, env, refName, expectedFrom, expectedTree)
+
+			verifier := NewPolicyVerifier(repo)
+			rslSignatureRequired, err := verifier.VerifyMergeable(testCtx, refName, featureRefName)
+			if test.expectReplayRejected {
+				assert.ErrorIs(t, err, github.ErrInvalidPullRequestApprovalAttestation)
+			} else {
+				assert.NoError(t, err)
+				assert.True(t, rslSignatureRequired)
+			}
+		})
+	}
 }

@@ -5,6 +5,7 @@ package attestations
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"path"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/gittuf/gittuf/internal/attestations/github"
 	"github.com/gittuf/gittuf/internal/signerverifier/dsse"
 	sslibdsse "github.com/gittuf/gittuf/internal/third_party/go-securesystemslib/dsse"
+	"github.com/gittuf/gittuf/pkg/githash"
 	"github.com/gittuf/gittuf/pkg/gitinterface"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -171,6 +173,93 @@ func TestGetGitHubPullRequestApprovalAttestation(t *testing.T) {
 		mainAuthAnother, err := attestations.GetGitHubPullRequestApprovalAttestationFor(repo, anotherAppName, testRef, testID, testID)
 		assert.Nil(t, err)
 		assert.Equal(t, mainZeroZero, mainAuthAnother)
+	})
+}
+
+func TestGetGitHubPullRequestApprovalAttestationRejectsReplay(t *testing.T) {
+	t.Parallel()
+
+	const (
+		appName  = "github"
+		mainRef  = "refs/heads/main"
+		otherRef = "refs/heads/other"
+		fromA    = "1111111111111111111111111111111111111111"
+		fromB    = "2222222222222222222222222222222222222222"
+		treeA    = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		treeB    = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	)
+	approvers := []string{"jane.doe@example.com"}
+
+	// plantAt writes env as a blob and records it directly at the on-disk path
+	// for (refName, fromID, treeID), bypassing the validation performed by
+	// SetGitHubPullRequestApprovalAttestation, as a tampered attestations
+	// state could.
+	plantAt := func(t *testing.T, repo *gitinterface.Repository, a *Attestations, env *sslibdsse.Envelope, refName, fromID, treeID string) {
+		t.Helper()
+
+		envBytes, err := json.Marshal(env)
+		require.Nil(t, err)
+		blobID, err := repo.WriteBlob(envBytes)
+		require.Nil(t, err)
+
+		if a.codeReviewApprovalAttestations == nil {
+			a.codeReviewApprovalAttestations = map[string]githash.Hash{}
+		}
+		blobPath := path.Join(GitHubPullRequestApprovalAttestationPath(refName, fromID, treeID), base64.URLEncoding.EncodeToString([]byte(appName)))
+		a.codeReviewApprovalAttestations[blobPath] = blobID
+	}
+
+	tests := map[string]struct {
+		envRef, envFrom, envTree string
+	}{
+		"different ref, base revision, and tree": {envRef: otherRef, envFrom: fromA, envTree: treeA},
+		"different ref only":                     {envRef: otherRef, envFrom: fromB, envTree: treeB},
+		"different base revision only":           {envRef: mainRef, envFrom: fromA, envTree: treeB},
+		"different tree only":                    {envRef: mainRef, envFrom: fromB, envTree: treeA},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			repo := gitinterface.CreateTestGitRepository(t, t.TempDir(), false)
+			a := &Attestations{}
+
+			env := createGitHubPullRequestApprovalAttestationEnvelope(t, test.envRef, test.envFrom, test.envTree, approvers)
+			plantAt(t, repo, a, env, mainRef, fromB, treeB)
+
+			got, err := a.GetGitHubPullRequestApprovalAttestationFor(repo, appName, mainRef, fromB, treeB)
+			assert.ErrorIs(t, err, github.ErrInvalidPullRequestApprovalAttestation)
+			assert.Nil(t, got)
+		})
+	}
+
+	t.Run("matching attestation is returned", func(t *testing.T) {
+		t.Parallel()
+
+		repo := gitinterface.CreateTestGitRepository(t, t.TempDir(), false)
+		a := &Attestations{}
+
+		env := createGitHubPullRequestApprovalAttestationEnvelope(t, mainRef, fromB, treeB, approvers)
+		plantAt(t, repo, a, env, mainRef, fromB, treeB)
+
+		got, err := a.GetGitHubPullRequestApprovalAttestationFor(repo, appName, mainRef, fromB, treeB)
+		assert.Nil(t, err)
+		assert.Equal(t, env, got)
+	})
+
+	t.Run("matching attestation via setter is returned", func(t *testing.T) {
+		t.Parallel()
+
+		repo := gitinterface.CreateTestGitRepository(t, t.TempDir(), false)
+		a := &Attestations{}
+
+		env := createGitHubPullRequestApprovalAttestationEnvelope(t, otherRef, fromA, treeA, approvers)
+		require.Nil(t, a.SetGitHubPullRequestApprovalAttestation(repo, env, "https://github.com", 1, appName, otherRef, fromA, treeA))
+
+		got, err := a.GetGitHubPullRequestApprovalAttestationFor(repo, appName, otherRef, fromA, treeA)
+		assert.Nil(t, err)
+		assert.Equal(t, env, got)
 	})
 }
 
