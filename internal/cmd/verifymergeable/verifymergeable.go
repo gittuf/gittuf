@@ -4,6 +4,8 @@
 package verifymergeable
 
 import (
+	"fmt"
+
 	"github.com/gittuf/gittuf/experimental/gittuf"
 	"github.com/gittuf/gittuf/experimental/gittuf/options/verifymergeable"
 	"github.com/spf13/cobra"
@@ -51,8 +53,21 @@ func (o *options) Run(cmd *cobra.Command, _ []string) error {
 		opts = append(opts, verifymergeable.WithBypassRSLForFeatureRef())
 	}
 
-	_, err = repo.VerifyMergeable(cmd.Context(), o.baseBranch, o.featureBranch, opts...)
-	return err
+	needRSLSignature, err := repo.VerifyMergeable(cmd.Context(), o.baseBranch, o.featureBranch, opts...)
+	if err != nil {
+		return err
+	}
+
+	// A nil error means the merge is possible. The boolean says whether the
+	// merge must also be performed by an authorized user who signs the merge's
+	// RSL entry, which the user needs to know before merging.
+	if needRSLSignature {
+		fmt.Fprintf(cmd.OutOrStdout(), "%s is mergeable into %s, but the merge must be performed by an authorized user who has not already approved it\n", o.featureBranch, o.baseBranch)
+	} else {
+		fmt.Fprintf(cmd.OutOrStdout(), "%s is mergeable into %s, and the merge can be performed by any user\n", o.featureBranch, o.baseBranch)
+	}
+
+	return nil
 }
 
 func New() *cobra.Command {
