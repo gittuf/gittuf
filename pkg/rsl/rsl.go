@@ -718,11 +718,8 @@ func GetNonGittufParentReferenceUpdaterEntryForEntry(storer gitstore.Storer, ent
 	return targetEntry, annotations, nil
 }
 
-// checkEntriesExistInRSL returns ErrRSLEntryNotFound if any of entryIDs is not
-// an entry in the local RSL. Parsing an ID as an entry is not enough: an entry
-// dropped from the RSL, for example one reapplied under a new ID during
-// reconciliation, still parses, and annotating it has no effect on the entry
-// that is actually in the RSL.
+// checkEntriesExistInRSL returns ErrRSLEntryNotFound if any of the specified
+// entry IDs is not reachable from the tip of the local RSL.
 func checkEntriesExistInRSL(storer gitstore.Storer, entryIDs []githash.Hash) error {
 	rslTip, err := storer.GetReference(Ref)
 	if err != nil {
