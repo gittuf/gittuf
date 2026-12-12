@@ -302,11 +302,8 @@ func (a *AnnotationEntry) Commit(storer gitstore.Storer, sign bool) error {
 		return fmt.Errorf("%w: annotation must refer to at least one entry", ErrInvalidRSLEntry)
 	}
 
-	// Check if referred entries exist in the RSL namespace.
-	for _, id := range a.RSLEntryIDs {
-		if _, err := GetEntry(storer, id); err != nil {
-			return err
-		}
+	if err := checkEntriesExistInRSL(storer, a.RSLEntryIDs); err != nil {
+		return err
 	}
 
 	if err := a.setEntryNumber(storer); err != nil {
@@ -334,11 +331,8 @@ func (a *AnnotationEntry) CommitUsingSpecificKey(storer gitstore.Storer, signing
 		return fmt.Errorf("%w: annotation must refer to at least one entry", ErrInvalidRSLEntry)
 	}
 
-	// Check if referred entries exist in the RSL namespace.
-	for _, id := range a.RSLEntryIDs {
-		if _, err := GetEntry(storer, id); err != nil {
-			return err
-		}
+	if err := checkEntriesExistInRSL(storer, a.RSLEntryIDs); err != nil {
+		return err
 	}
 
 	if err := a.setEntryNumber(storer); err != nil {
@@ -439,11 +433,8 @@ func (a *AnnotationEntry) CommitWithoutNumber(storer gitstore.Storer) error {
 		return fmt.Errorf("%w: annotation must refer to at least one entry", ErrInvalidRSLEntry)
 	}
 
-	// Check if referred entries exist in the RSL namespace.
-	for _, id := range a.RSLEntryIDs {
-		if _, err := GetEntry(storer, id); err != nil {
-			return err
-		}
+	if err := checkEntriesExistInRSL(storer, a.RSLEntryIDs); err != nil {
+		return err
 	}
 
 	message, err := a.createCommitMessage(false)
@@ -727,13 +718,9 @@ func GetNonGittufParentReferenceUpdaterEntryForEntry(storer gitstore.Storer, ent
 	return targetEntry, annotations, nil
 }
 
-// CheckEntriesExistInRSL returns ErrRSLEntryNotFound if any of the specified
+// checkEntriesExistInRSL returns ErrRSLEntryNotFound if any of the specified
 // entry IDs is not reachable from the tip of the local RSL.
-func CheckEntriesExistInRSL(storer gitstore.Storer, entryIDs []githash.Hash) error {
-	if len(entryIDs) == 0 {
-		return nil
-	}
-
+func checkEntriesExistInRSL(storer gitstore.Storer, entryIDs []githash.Hash) error {
 	rslTip, err := storer.GetReference(Ref)
 	if err != nil {
 		if errors.Is(err, ErrReferenceNotFound) {

@@ -229,13 +229,6 @@ func (r *Repository) RecordRSLAnnotation(ctx context.Context, rslEntryIDs []stri
 		rslEntryHashes = append(rslEntryHashes, hash)
 	}
 
-	// An entry that is no longer part of the RSL, such as a local only entry
-	// that was reapplied with a new ID during reconciliation, is never looked
-	// at again, so annotating it would have no effect.
-	if err := rsl.CheckEntriesExistInRSL(r.r, rslEntryHashes); err != nil {
-		return err
-	}
-
 	// TODO: once policy verification is in place, the signing key used by
 	// signCommit must be verified for the refNames of the rslEntryIDs.
 
