@@ -2344,19 +2344,7 @@ func TestPropagationEntryCommitStorerErrors(t *testing.T) {
 	})
 }
 
-func TestAnnotationEntryCommitEntryNotInRSL(t *testing.T) {
-	// commitAll tries every way of committing an annotation and returns the
-	// errors.
-	commitAll := func(t *testing.T, repo *gitinterface.Repository, entryID githash.Hash) []error {
-		t.Helper()
-
-		return []error{
-			NewAnnotationEntry([]githash.Hash{entryID}, true, annotationMessage).Commit(repo, false),
-			NewAnnotationEntry([]githash.Hash{entryID}, true, annotationMessage).CommitUsingSpecificKey(repo, artifacts.SSHED25519Private),
-			NewAnnotationEntry([]githash.Hash{entryID}, true, annotationMessage).CommitWithoutNumber(repo),
-		}
-	}
-
+func TestCheckEntriesExistInRSL(t *testing.T) {
 	t.Run("entry dropped from the RSL", func(t *testing.T) {
 		repo := gitinterface.CreateTestGitRepository(t, t.TempDir(), false)
 
@@ -2372,14 +2360,11 @@ func TestAnnotationEntryCommitEntryNotInRSL(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, repo.SetReference(Ref, rslTip))
 
-		for _, err := range commitAll(t, repo, droppedEntryID) {
-			assert.ErrorIs(t, err, ErrRSLEntryNotFound)
-		}
+		err = CheckEntriesExistInRSL(repo, []githash.Hash{droppedEntryID})
+		assert.ErrorIs(t, err, ErrRSLEntryNotFound)
 
-		// Nothing was recorded
-		currentTip, err := repo.GetReference(Ref)
-		require.NoError(t, err)
-		assert.Equal(t, rslTip, currentTip)
+		// An entry that is still in the RSL is accepted
+		assert.NoError(t, CheckEntriesExistInRSL(repo, []githash.Hash{rslTip}))
 	})
 
 	t.Run("commit that is not an RSL entry", func(t *testing.T) {
@@ -2392,10 +2377,9 @@ func TestAnnotationEntryCommitEntryNotInRSL(t *testing.T) {
 		commitID, err := repo.Commit(emptyTreeID, "refs/heads/main", "Regular commit\n", false)
 		require.NoError(t, err)
 
-		for _, err := range commitAll(t, repo, commitID) {
-			assert.ErrorIs(t, err, ErrRSLEntryNotFound)
-			assert.NotErrorIs(t, err, ErrUnknownRSLEntryType)
-		}
+		err = CheckEntriesExistInRSL(repo, []githash.Hash{commitID})
+		assert.ErrorIs(t, err, ErrRSLEntryNotFound)
+		assert.NotErrorIs(t, err, ErrUnknownRSLEntryType)
 	})
 
 	t.Run("no RSL", func(t *testing.T) {
@@ -2406,9 +2390,8 @@ func TestAnnotationEntryCommitEntryNotInRSL(t *testing.T) {
 		commitID, err := repo.Commit(emptyTreeID, "refs/heads/main", "Regular commit\n", false)
 		require.NoError(t, err)
 
-		for _, err := range commitAll(t, repo, commitID) {
-			assert.ErrorIs(t, err, ErrRSLEntryNotFound)
-		}
+		err = CheckEntriesExistInRSL(repo, []githash.Hash{commitID})
+		assert.ErrorIs(t, err, ErrRSLEntryNotFound)
 	})
 }
 

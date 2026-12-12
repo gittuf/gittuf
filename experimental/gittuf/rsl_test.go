@@ -2591,3 +2591,107 @@ func TestRecordRSLEntryForReferenceSigningKeyBytesIgnoredWhenUnsigned(t *testing
 	err = gitobject.Verify(testCtx, publicKey, payload, signature)
 	assert.Error(t, err, "entry must not be signed when signCommit=false")
 }
+
+func TestReconcileLocalRSLWithRemoteAnnotationOnEntryNotInRSL(t *testing.T) {
+	remoteName := "origin"
+	refName := "refs/heads/main"
+	anotherRefName := "refs/heads/feature"
+
+	tmpDir := t.TempDir()
+	remoteR := gitinterface.CreateTestGitRepository(t, tmpDir, false)
+	remoteRepo := &Repository{r: newStorer(remoteR)}
+
+	emptyTreeHash, err := gitinterface.NewTreeBuilder(remoteR).WriteTreeFromEntries(nil)
+	require.NoError(t, err)
+
+	_, err = remoteR.Commit(emptyTreeHash, refName, "Test commit", false)
+	require.NoError(t, err)
+	require.NoError(t, remoteRepo.RecordRSLEntryForReference(testCtx, refName, false, rslopts.WithRecordLocalOnly()))
+
+	localTmpDir := filepath.Join(t.TempDir(), "local")
+	localR, err := gitinterface.CloneAndFetchRepository(tmpDir, localTmpDir, refName, []string{rsl.Ref}, true)
+	require.NoError(t, err)
+	localRepo := &Repository{r: newStorer(localR)}
+
+	sharedRSLTip, err := localR.GetReference(rsl.Ref)
+	require.NoError(t, err)
+
+	// Record an entry and then move the local RSL back, so that the entry is
+	// no longer part of the RSL
+	_, err = localR.Commit(emptyTreeHash, anotherRefName, "Test commit", false)
+	require.NoError(t, err)
+	require.NoError(t, localRepo.RecordRSLEntryForReference(testCtx, anotherRefName, false, rslopts.WithRecordLocalOnly()))
+	droppedEntryID, err := localR.GetReference(rsl.Ref)
+	require.NoError(t, err)
+	require.NoError(t, localR.SetReference(rsl.Ref, sharedRSLTip))
+
+	_, err = localR.Commit(emptyTreeHash, anotherRefName, "Test commit", false)
+	require.NoError(t, err)
+	require.NoError(t, localRepo.RecordRSLEntryForReference(testCtx, anotherRefName, false, rslopts.WithRecordLocalOnly()))
+
+	// Older versions of gittuf allowed annotating such an entry, so a local
+	// RSL can already contain an annotation like this one
+	latestEntry, err := rsl.GetLatestEntry(localRepo.r)
+	require.NoError(t, err)
+	annotationMessage := fmt.Sprintf("%s\n\n%s: %s\n%s: true\n%s: %d", rsl.AnnotationEntryHeader, rsl.EntryIDKey, droppedEntryID.String(), rsl.SkipKey, rsl.NumberKey, latestEntry.GetNumber()+1)
+	_, err = localR.Commit(emptyTreeHash, rsl.Ref, annotationMessage, false)
+	require.NoError(t, err)
+
+	// Remote moves ahead with an unrelated ref
+	_, err = remoteR.Commit(emptyTreeHash, refName, "Test commit", false)
+	require.NoError(t, err)
+	require.NoError(t, remoteRepo.RecordRSLEntryForReference(testCtx, refName, false, rslopts.WithRecordLocalOnly()))
+	remoteRSLTip, err := remoteR.GetReference(rsl.Ref)
+	require.NoError(t, err)
+
+	require.NoError(t, localRepo.ReconcileLocalRSLWithRemote(testCtx, remoteName, false))
+
+	// Both local only entries are reapplied on top of the remote RSL, and the
+	// annotation still refers to the same entry
+	annotationEntry, err := rsl.GetLatestEntry(localRepo.r)
+	require.NoError(t, err)
+	require.IsType(t, &rsl.AnnotationEntry{}, annotationEntry)
+	assert.Equal(t, []githash.Hash{droppedEntryID}, annotationEntry.(*rsl.AnnotationEntry).RSLEntryIDs)
+	assert.True(t, annotationEntry.(*rsl.AnnotationEntry).Skip)
+
+	referenceEntry, err := rsl.GetParentForEntry(localRepo.r, annotationEntry)
+	require.NoError(t, err)
+	require.IsType(t, &rsl.ReferenceEntry{}, referenceEntry)
+	assert.Equal(t, anotherRefName, referenceEntry.(*rsl.ReferenceEntry).RefName)
+
+	parentEntry, err := rsl.GetParentForEntry(localRepo.r, referenceEntry)
+	require.NoError(t, err)
+	assert.Equal(t, remoteRSLTip, parentEntry.GetID())
+}
+
+func TestRecordRSLAnnotationEntryNotInRSL(t *testing.T) {
+	r := gitinterface.CreateTestGitRepository(t, t.TempDir(), false)
+	repo := &Repository{r: newStorer(r)}
+
+	emptyTreeHash, err := gitinterface.NewTreeBuilder(r).WriteTreeFromEntries(nil)
+	require.NoError(t, err)
+
+	_, err = r.Commit(emptyTreeHash, "refs/heads/main", "Initial commit\n", false)
+	require.NoError(t, err)
+	require.NoError(t, repo.RecordRSLEntryForReference(testCtx, "refs/heads/main", false, rslopts.WithRecordLocalOnly()))
+	rslTip, err := r.GetReference(rsl.Ref)
+	require.NoError(t, err)
+
+	// Record another entry, then move the RSL back so that the entry is no
+	// longer part of it, as happens to local only entries that are reapplied
+	// during reconciliation
+	_, err = r.Commit(emptyTreeHash, "refs/heads/feature", "Initial commit\n", false)
+	require.NoError(t, err)
+	require.NoError(t, repo.RecordRSLEntryForReference(testCtx, "refs/heads/feature", false, rslopts.WithRecordLocalOnly()))
+	droppedEntryID, err := r.GetReference(rsl.Ref)
+	require.NoError(t, err)
+	require.NoError(t, r.SetReference(rsl.Ref, rslTip))
+
+	err = repo.RecordRSLAnnotation(testCtx, []string{droppedEntryID.String()}, true, "skip", false, rslopts.WithAnnotateLocalOnly())
+	assert.ErrorIs(t, err, rsl.ErrRSLEntryNotFound)
+
+	// Nothing was recorded
+	currentTip, err := r.GetReference(rsl.Ref)
+	require.NoError(t, err)
+	assert.Equal(t, rslTip, currentTip)
+}
