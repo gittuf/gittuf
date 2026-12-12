@@ -1832,6 +1832,31 @@ func TestReconcileStaging(t *testing.T) {
 		assert.Equal(t, networkRootEnv, networkState.Metadata.RootEnvelope)
 		assert.Nil(t, networkState.Metadata.TargetsEnvelope)
 	})
+
+	t.Run("policy-staging does not match RSL entry", func(t *testing.T) {
+		t.Parallel()
+
+		repo, state := createTestRepository(t, createTestStateWithOnlyRoot)
+
+		// Update policy-staging without creating an RSL entry for it
+		err := state.Commit(repo, "Update without RSL entry", false, false)
+		require.NoError(t, err)
+
+		err = ReconcileStaging(repo, false)
+		assert.ErrorIs(t, err, ErrInvalidPolicyStaging)
+	})
+
+	t.Run("policy-staging has RSL entry but ref does not exist", func(t *testing.T) {
+		t.Parallel()
+
+		repo, _ := createTestRepository(t, createTestStateWithOnlyRoot)
+
+		err := repo.DeleteReference(PolicyStagingRef)
+		require.NoError(t, err)
+
+		err = ReconcileStaging(repo, false)
+		assert.ErrorIs(t, err, ErrInvalidPolicyStaging)
+	})
 }
 
 func assertStatesEqual(t *testing.T, stateA, stateB *State) {
