@@ -1138,11 +1138,21 @@ func TestStateGetAllPrincipals(t *testing.T) {
 
 func TestStateHasRuleName(t *testing.T) {
 	t.Parallel()
-	state := createTestStateWithPolicy(t)
+	t.Run("with policy", func(t *testing.T) {
+		t.Parallel()
+		state := createTestStateWithPolicy(t)
 
-	assert.True(t, state.HasRuleName("protect-main"))
-	assert.True(t, state.HasRuleName("protect-files-1-and-2"))
-	assert.False(t, state.HasRuleName("missing-rule"))
+		assert.True(t, state.HasRuleName("protect-main"))
+		assert.True(t, state.HasRuleName("protect-files-1-and-2"))
+		assert.False(t, state.HasRuleName("missing-rule"))
+	})
+
+	t.Run("without targets metadata", func(t *testing.T) {
+		t.Parallel()
+		state := createTestStateWithOnlyRoot(t)
+
+		assert.False(t, state.HasRuleName("protect-main"))
+	})
 }
 
 func TestApply(t *testing.T) {

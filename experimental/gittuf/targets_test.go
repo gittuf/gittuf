@@ -140,6 +140,13 @@ func TestAddDelegation(t *testing.T) {
 		assert.ErrorIs(t, err, ErrInvalidPolicyName)
 	})
 
+	t.Run("targets role not initialized", func(t *testing.T) {
+		r := createTestRepositoryWithRoot(t, "")
+
+		err := r.AddDelegation(testCtx, targetsSigner, policy.TargetsRoleName, "test-rule", []string{"some-principal"}, []string{"git:refs/heads/main"}, 1, false)
+		assert.ErrorIs(t, err, policy.ErrMetadataNotFound)
+	})
+
 	t.Run("miscellaneous error checking", func(t *testing.T) {
 		tempDir := t.TempDir()
 		repo := gitinterface.CreateTestGitRepository(t, tempDir, false)
