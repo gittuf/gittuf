@@ -10,6 +10,12 @@ The instructions to install gittuf, either from prebuilt binaries, or from
 source, are available on [gittuf.dev - Quickstart]. After gittuf has been
 installed, you may continue with the instructions below.
 
+> [!NOTE]
+> The commands below use separate lines instead of shell operators such as
+> `&&`, so they work in POSIX shells and Windows PowerShell. This is especially
+> important in Windows PowerShell 5.1, which does not support `&&` as a command
+> separator.
+
 ## A Note on Git References
 
 gittuf follows Git’s order for resolving reference names. This means that if you
@@ -32,8 +38,10 @@ well as for commits created while following this guide.
 > Instead, enter an empty passphrase when prompted.
 
 ```bash
-mkdir gittuf-get-started && cd gittuf-get-started
-mkdir keys && cd keys
+mkdir gittuf-get-started
+cd gittuf-get-started
+mkdir keys
+cd keys
 ssh-keygen -q -t ecdsa -N "" -f root
 ssh-keygen -q -t ecdsa -N "" -f policy
 ssh-keygen -q -t ecdsa -N "" -f developer
@@ -55,7 +63,9 @@ If you would like to use gittuf on a new repository, simply initialize the
 repository and gittuf's root of trust metadata using the key.
 
 ```bash
-cd .. && mkdir repo && cd repo
+cd ..
+mkdir repo
+cd repo
 git init -q -b main
 git config --local gpg.format ssh
 git config --local user.signingkey ../keys/developer
@@ -85,8 +95,10 @@ gittuf policy add-person -k ../keys/policy --person-ID developer --public-key ..
 gittuf policy add-rule -k ../keys/policy --rule-name protect-main --rule-pattern git:refs/heads/main --authorize developer
 ```
 
-Note that `add-key` can also be used to specify a GPG key or a [Sigstore]
-identity for use with [gitsign].
+You can also pass a GPG key or [Sigstore] identity to `gittuf policy add-person`
+with `--public-key`, for example for use with [gitsign]. The `gittuf policy add-key`
+command provides the equivalent operation for keys that are not grouped under a
+named person.
 
 Next, _stage_ the policies into the policy-staging area. The policy-staging
 area is useful for sharing changes to policies that must not be used yet.
@@ -112,7 +124,8 @@ hook and [#220] for planned gittuf and Git command compatibility).
 
 ```bash
 echo "Hello, world!" > README.md
-git add . && git commit -q -S -m "Initial commit"
+git add .
+git commit -q -S -m "Initial commit"
 gittuf rsl record main --local-only
 ```
 
