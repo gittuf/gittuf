@@ -14,6 +14,31 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestCloneAndFetchRepositoryIsBare(t *testing.T) {
+	upstream := CreateTestGitRepository(t, t.TempDir(), true)
+	treeID, err := upstream.EmptyTree()
+	require.NoError(t, err)
+	_, err = upstream.Commit(treeID, "refs/heads/main", "Initial commit\n", false)
+	require.NoError(t, err)
+
+	for _, tt := range []struct {
+		name string
+		bare bool
+	}{
+		{name: "bare", bare: true},
+		{name: "bare.git", bare: true},
+		{name: "worktree", bare: false},
+		{name: "worktree.git", bare: false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), tt.name)
+			repo, err := CloneAndFetchRepository(upstream.GetGitDir(), dir, "", nil, tt.bare)
+			require.NoError(t, err)
+			assert.Equal(t, tt.bare, repo.IsBare())
+		})
+	}
+}
+
 func TestWithFetchDepth(t *testing.T) {
 	options := &FetchOptions{}
 	WithFetchDepth(1)(options)

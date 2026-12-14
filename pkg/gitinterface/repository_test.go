@@ -23,17 +23,25 @@ func TestErrReferenceNotFoundIsGitstoreSentinel(t *testing.T) {
 
 func TestRepository(t *testing.T) {
 	t.Run("repository.isBare", func(t *testing.T) {
-		t.Run("bare=true", func(t *testing.T) {
-			tmpDir := t.TempDir()
-			repo := CreateTestGitRepository(t, tmpDir, true)
-			assert.True(t, repo.IsBare())
-		})
+		for _, tt := range []struct {
+			name string
+			bare bool
+		}{
+			{name: "bare", bare: true},
+			{name: "bare.git", bare: true},
+			{name: "worktree", bare: false},
+			{name: "worktree.git", bare: false},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				dir := filepath.Join(t.TempDir(), tt.name)
+				repo := CreateTestGitRepository(t, dir, tt.bare)
+				assert.Equal(t, tt.bare, repo.IsBare())
 
-		t.Run("bare=false", func(t *testing.T) {
-			tmpDir := t.TempDir()
-			repo := CreateTestGitRepository(t, tmpDir, false)
-			assert.False(t, repo.IsBare())
-		})
+				loadedRepo, err := LoadRepository(dir)
+				require.NoError(t, err)
+				assert.Equal(t, tt.bare, loadedRepo.IsBare())
+			})
+		}
 	})
 
 	t.Run("with specified path, not bare", func(t *testing.T) {

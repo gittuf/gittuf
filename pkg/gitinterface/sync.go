@@ -101,7 +101,7 @@ func CloneAndFetchRepository(remoteURL, dir, initialBranch string, refs []string
 		return nil, fmt.Errorf("target directory must be specified")
 	}
 
-	repo := &Repository{clock: clockwork.NewRealClock()}
+	repo := &Repository{clock: clockwork.NewRealClock(), bare: bare}
 
 	args := []string{"clone", remoteURL}
 	if initialBranch != "" {
