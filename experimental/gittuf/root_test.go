@@ -8,6 +8,7 @@ import (
 
 	rootopts "github.com/gittuf/gittuf/experimental/gittuf/options/root"
 	trustpolicyopts "github.com/gittuf/gittuf/experimental/gittuf/options/trustpolicy"
+	"github.com/gittuf/gittuf/internal/common"
 	"github.com/gittuf/gittuf/internal/common/set"
 	"github.com/gittuf/gittuf/internal/dev"
 	"github.com/gittuf/gittuf/internal/policy"
@@ -49,7 +50,7 @@ func TestInitializeRoot(t *testing.T) {
 		assert.True(t, getRootPrincipalIDs(t, rootMetadata).Has(key.KeyID))
 
 		_, err = dsse.VerifyEnvelope(testCtx, state.Metadata.RootEnvelope, []sslibdsse.Verifier{verifier}, 1)
-		assert.Nil(t, err)
+		assert.NoError(t, err)
 	})
 
 	t.Run("with repository location", func(t *testing.T) {
@@ -62,9 +63,9 @@ func TestInitializeRoot(t *testing.T) {
 
 		location := "https://example.com/repository/location"
 		err := r.InitializeRoot(testCtx, signer, false, rootopts.WithRepositoryLocation(location))
-		assert.Nil(t, err)
+		assert.NoError(t, err)
 		err = r.StagePolicy(testCtx, "", true, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		if err := policy.Apply(testCtx, repo, false); err != nil {
 			t.Fatalf("failed to apply policy staging changes into policy, err = %s", err)
@@ -102,31 +103,67 @@ func TestInitializeRoot(t *testing.T) {
 		}
 
 		signer, err := gpg.NewSignerFromKeyID(fingerprintGPG)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		location := "https://example.com/repository/location"
 		err = r.InitializeRoot(testCtx, signer, false, rootopts.WithRepositoryLocation(location))
-		assert.Nil(t, err)
+		assert.NoError(t, err)
 		err = r.StagePolicy(testCtx, "", true, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		if err := policy.Apply(testCtx, repo, false); err != nil {
 			t.Fatalf("failed to apply policy staging changes into policy, err = %s", err)
 		}
 
 		state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyRef)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		rootMetadata, err := state.GetRootMetadata(false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		rootPrincipals, err := rootMetadata.GetRootPrincipals()
-		require.Nil(t, err)
+		require.NoError(t, err)
 		assert.Contains(t, rootPrincipals[0].Keys(), signer.MetadataKey())
 
 		rootEnvelope := state.Metadata.RootEnvelope
 		_, err = dsse.VerifyEnvelope(t.Context(), rootEnvelope, []sslibdsse.Verifier{signer.Verifier}, 1)
-		assert.Nil(t, err)
+		assert.NoError(t, err)
+	})
+
+	t.Run("with PQC signer", func(t *testing.T) {
+		common.CheckPQCSupport(t)
+
+		tempDir := t.TempDir()
+		repo := gitinterface.CreateTestGitRepository(t, tempDir, false)
+
+		r := &Repository{r: newStorer(repo)}
+
+		signer := setupSSHKeysForSigning(t, rootPQCKeyBytes, rootPQCPubKeyBytes)
+
+		err := r.InitializeRoot(testCtx, signer, false)
+		assert.NoError(t, err)
+		err = r.StagePolicy(testCtx, "", true, false)
+		require.NoError(t, err)
+
+		if err := policy.Apply(testCtx, repo, false); err != nil {
+			t.Fatalf("failed to apply policy staging changes into policy, err = %s", err)
+		}
+
+		state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyRef)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		rootMetadata, err := state.GetRootMetadata(false)
+		require.NoError(t, err)
+
+		rootPrincipals, err := rootMetadata.GetRootPrincipals()
+		require.NoError(t, err)
+		assert.Contains(t, rootPrincipals[0].Keys(), signer.MetadataKey())
+
+		rootEnvelope := state.Metadata.RootEnvelope
+		_, err = dsse.VerifyEnvelope(t.Context(), rootEnvelope, []sslibdsse.Verifier{signer.Verifier}, 1)
+		assert.NoError(t, err)
 	})
 
 	t.Run("fails when root already applied (policy ref exists)", func(t *testing.T) {
@@ -144,7 +181,7 @@ func TestInitializeRoot(t *testing.T) {
 		signer := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
 
 		err := r.InitializeRoot(testCtx, signer, false)
-		assert.Nil(t, err)
+		assert.NoError(t, err)
 
 		err = r.InitializeRoot(testCtx, signer, false)
 		assert.ErrorIs(t, err, ErrCannotReinitialize)
@@ -174,9 +211,9 @@ func TestSetRepositoryLocation(t *testing.T) {
 
 	location := "https://example.com/repository/location"
 	err := r.SetRepositoryLocation(testCtx, sv, location, false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 	err = r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 	if err != nil {
@@ -184,7 +221,7 @@ func TestSetRepositoryLocation(t *testing.T) {
 	}
 
 	rootMetadata, err := state.GetRootMetadata(false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 	assert.Equal(t, location, rootMetadata.GetRepositoryLocation())
 
 	t.Run("miscellaneous error checking", func(t *testing.T) {
@@ -216,34 +253,68 @@ func TestSetRepositoryLocation(t *testing.T) {
 }
 
 func TestAddRootKey(t *testing.T) {
-	r := createTestRepositoryWithRoot(t, "")
+	t.Run("add classical key", func(t *testing.T) {
+		r := createTestRepositoryWithRoot(t, "")
 
-	sv := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
-	originalKeyID, err := sv.KeyID()
-	if err != nil {
-		t.Fatal(err)
-	}
+		sv := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
+		originalKeyID, err := sv.KeyID()
+		if err != nil {
+			t.Fatal(err)
+		}
 
-	newRootKey := tufv01.NewKeyFromSSLibKey(ssh.NewKeyFromBytes(t, targetsPubKeyBytes))
+		newRootKey := tufv01.NewKeyFromSSLibKey(ssh.NewKeyFromBytes(t, targetsPubKeyBytes))
 
-	err = r.AddRootKey(testCtx, sv, newRootKey, false)
-	assert.Nil(t, err)
-	err = r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+		err = r.AddRootKey(testCtx, sv, newRootKey, false)
+		assert.NoError(t, err)
+		err = r.StagePolicy(testCtx, "", true, false)
+		require.NoError(t, err)
 
-	state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
-	if err != nil {
-		t.Fatal(err)
-	}
+		state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
+		if err != nil {
+			t.Fatal(err)
+		}
 
-	rootMetadata, err := state.GetRootMetadata(false)
-	assert.Nil(t, err)
+		rootMetadata, err := state.GetRootMetadata(false)
+		assert.NoError(t, err)
 
-	assert.Equal(t, originalKeyID, state.Metadata.RootEnvelope.Signatures[0].KeyID)
-	assert.Equal(t, set.NewSetFromItems(originalKeyID, newRootKey.KeyID), getRootPrincipalIDs(t, rootMetadata))
+		assert.Equal(t, originalKeyID, state.Metadata.RootEnvelope.Signatures[0].KeyID)
+		assert.Equal(t, set.NewSetFromItems(originalKeyID, newRootKey.KeyID), getRootPrincipalIDs(t, rootMetadata))
 
-	_, err = dsse.VerifyEnvelope(testCtx, state.Metadata.RootEnvelope, []sslibdsse.Verifier{sv}, 1)
-	assert.Nil(t, err)
+		_, err = dsse.VerifyEnvelope(testCtx, state.Metadata.RootEnvelope, []sslibdsse.Verifier{sv}, 1)
+		assert.NoError(t, err)
+	})
+
+	t.Run("add PQC key", func(t *testing.T) {
+		common.CheckPQCSupport(t)
+
+		r := createTestRepositoryWithRoot(t, "")
+		sv := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
+		originalKeyID, err := sv.KeyID()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		newRootKey := tufv01.NewKeyFromSSLibKey(ssh.NewKeyFromBytes(t, rootPQCPubKeyBytes))
+
+		err = r.AddRootKey(testCtx, sv, newRootKey, false)
+		assert.NoError(t, err)
+		err = r.StagePolicy(testCtx, "", true, false)
+		require.NoError(t, err)
+
+		state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		rootMetadata, err := state.GetRootMetadata(false)
+		assert.NoError(t, err)
+
+		assert.Equal(t, originalKeyID, state.Metadata.RootEnvelope.Signatures[0].KeyID)
+		assert.Equal(t, set.NewSetFromItems(originalKeyID, newRootKey.KeyID), getRootPrincipalIDs(t, rootMetadata))
+
+		_, err = dsse.VerifyEnvelope(testCtx, state.Metadata.RootEnvelope, []sslibdsse.Verifier{sv}, 1)
+		assert.NoError(t, err)
+	})
 
 	t.Run("miscellaneous error checking", func(t *testing.T) {
 		tempDir := t.TempDir()
@@ -251,10 +322,13 @@ func TestAddRootKey(t *testing.T) {
 		r := &Repository{r: newStorer(repo)}
 
 		// Test signCommit
-		err = repo.SetGitConfig("user.signingkey", "")
+		err := repo.SetGitConfig("user.signingkey", "")
 		if err != nil {
 			t.Fatal(err)
 		}
+
+		sv := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
+		newRootKey := tufv01.NewKeyFromSSLibKey(ssh.NewKeyFromBytes(t, targetsPubKeyBytes))
 
 		err = r.AddRootKey(testCtx, sv, newRootKey, true)
 		assert.ErrorIs(t, err, gitinterface.ErrSigningKeyNotSpecified)
@@ -285,7 +359,7 @@ func TestRemoveRootKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 	if err != nil {
@@ -298,7 +372,7 @@ func TestRemoveRootKey(t *testing.T) {
 	}
 
 	rootPrincipals, err := rootMetadata.GetRootPrincipals()
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 	assert.Equal(t, 1, len(rootPrincipals))
 
 	newRootKey := tufv01.NewKeyFromSSLibKey(ssh.NewKeyFromBytes(t, targetsPubKeyBytes))
@@ -308,7 +382,7 @@ func TestRemoveRootKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	state, err = policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 	if err != nil {
@@ -324,15 +398,15 @@ func TestRemoveRootKey(t *testing.T) {
 	assert.True(t, rootPrincipalIDs.Has(newRootKey.KeyID))
 
 	_, err = dsse.VerifyEnvelope(testCtx, state.Metadata.RootEnvelope, []sslibdsse.Verifier{originalSigner}, 1)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	newSigner := setupSSHKeysForSigning(t, targetsKeyBytes, targetsPubKeyBytes)
 
 	// We can use the newly added root key to revoke the old one
 	err = r.RemoveRootKey(testCtx, newSigner, rootKey.KeyID, false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 	err = r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	state, err = policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 	if err != nil {
@@ -349,7 +423,7 @@ func TestRemoveRootKey(t *testing.T) {
 	assert.Equal(t, 1, rootPrincipalIDs.Len())
 
 	_, err = dsse.VerifyEnvelope(testCtx, state.Metadata.RootEnvelope, []sslibdsse.Verifier{newSigner}, 1)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	t.Run("miscellaneous error checking", func(t *testing.T) {
 		tempDir := t.TempDir()
@@ -395,9 +469,9 @@ func TestAddTopLevelTargetsKey(t *testing.T) {
 	key := tufv01.NewKeyFromSSLibKey(sv.MetadataKey())
 
 	err := r.AddTopLevelTargetsKey(testCtx, sv, key, false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 	err = r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 	if err != nil {
@@ -405,13 +479,13 @@ func TestAddTopLevelTargetsKey(t *testing.T) {
 	}
 
 	rootMetadata, err := state.GetRootMetadata(false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 	assert.Equal(t, key.KeyID, state.Metadata.RootEnvelope.Signatures[0].KeyID)
 	assert.True(t, getRootPrincipalIDs(t, rootMetadata).Has(key.KeyID))
 	assert.True(t, getPrimaryRuleFilePrincipalIDs(t, rootMetadata).Has(key.KeyID))
 
 	_, err = dsse.VerifyEnvelope(testCtx, state.Metadata.RootEnvelope, []sslibdsse.Verifier{sv}, 1)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	t.Run("miscellaneous error checking", func(t *testing.T) {
 		tempDir := t.TempDir()
@@ -450,7 +524,7 @@ func TestRemoveTopLevelTargetsKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	targetsKey := tufv01.NewKeyFromSSLibKey(ssh.NewKeyFromBytes(t, targetsPubKeyBytes))
 
@@ -459,7 +533,7 @@ func TestRemoveTopLevelTargetsKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 	if err != nil {
@@ -476,12 +550,12 @@ func TestRemoveTopLevelTargetsKey(t *testing.T) {
 	assert.True(t, targetsPrincipalIDs.Has(targetsKey.KeyID))
 
 	_, err = dsse.VerifyEnvelope(testCtx, state.Metadata.RootEnvelope, []sslibdsse.Verifier{sv}, 1)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	err = r.RemoveTopLevelTargetsKey(testCtx, sv, rootKey.KeyID, false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 	err = r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	state, err = policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 	if err != nil {
@@ -496,7 +570,7 @@ func TestRemoveTopLevelTargetsKey(t *testing.T) {
 	targetsPrincipalIDs = getPrimaryRuleFilePrincipalIDs(t, rootMetadata)
 	assert.True(t, targetsPrincipalIDs.Has(targetsKey.KeyID))
 	_, err = dsse.VerifyEnvelope(testCtx, state.Metadata.RootEnvelope, []sslibdsse.Verifier{sv}, 1)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	t.Run("miscellaneous error checking", func(t *testing.T) {
 		tempDir := t.TempDir()
@@ -539,9 +613,9 @@ func TestAddGitHubApp(t *testing.T) {
 	key := tufv01.NewKeyFromSSLibKey(sv.MetadataKey())
 
 	err := r.AddGitHubApp(testCtx, sv, "github-app", key, false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 	err = r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 	if err != nil {
@@ -549,7 +623,7 @@ func TestAddGitHubApp(t *testing.T) {
 	}
 
 	rootMetadata, err := state.GetRootMetadata(false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	appPrincipals, err := rootMetadata.GetGitHubAppPrincipals("github-app")
 	if err != nil {
@@ -558,7 +632,7 @@ func TestAddGitHubApp(t *testing.T) {
 	assert.Equal(t, key, appPrincipals[0])
 
 	_, err = dsse.VerifyEnvelope(testCtx, state.Metadata.RootEnvelope, []sslibdsse.Verifier{sv}, 1)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	t.Run("miscellaneous error checking", func(t *testing.T) {
 		tempDir := t.TempDir()
@@ -593,19 +667,19 @@ func TestAddGitHubApp(t *testing.T) {
 		key := tufv01.NewKeyFromSSLibKey(sv.MetadataKey())
 
 		err := r.AddGitHubApp(testCtx, sv, "", key, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		err = r.StagePolicy(testCtx, "", true, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		rootMetadata, err := state.GetRootMetadata(false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		appPrincipals, err := rootMetadata.GetGitHubAppPrincipals(tuf.GitHubAppRoleName)
-		require.Nil(t, err)
+		require.NoError(t, err)
 		require.Len(t, appPrincipals, 1)
 		assert.Equal(t, key, appPrincipals[0])
 	})
@@ -622,7 +696,7 @@ func TestRemoveGitHubApp(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 	if err != nil {
@@ -641,12 +715,12 @@ func TestRemoveGitHubApp(t *testing.T) {
 	assert.Equal(t, key, appPrincipals[0])
 
 	_, err = dsse.VerifyEnvelope(testCtx, state.Metadata.RootEnvelope, []sslibdsse.Verifier{sv}, 1)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	err = r.RemoveGitHubApp(testCtx, sv, "github-app", false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 	err = r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	state, err = policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 	if err != nil {
@@ -664,7 +738,7 @@ func TestRemoveGitHubApp(t *testing.T) {
 	assert.Empty(t, appPrincipals)
 
 	_, err = dsse.VerifyEnvelope(testCtx, state.Metadata.RootEnvelope, []sslibdsse.Verifier{sv}, 1)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	t.Run("miscellaneous error checking", func(t *testing.T) {
 		tempDir := t.TempDir()
@@ -697,19 +771,19 @@ func TestRemoveGitHubApp(t *testing.T) {
 		key := tufv01.NewKeyFromSSLibKey(sv.MetadataKey())
 
 		err := r.AddGitHubApp(testCtx, sv, "", key, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		err = r.RemoveGitHubApp(testCtx, sv, "", false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		err = r.StagePolicy(testCtx, "", true, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		rootMetadata, err := state.GetRootMetadata(false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		_, err = rootMetadata.GetGitHubAppPrincipals(tuf.GitHubAppRoleName)
 		assert.ErrorIs(t, err, tuf.ErrGitHubAppInformationNotFoundInRoot)
@@ -748,18 +822,18 @@ func TestTrustGitHubApp(t *testing.T) {
 	}
 
 	rootMetadata, err := state.GetRootMetadata(false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	assert.False(t, rootMetadata.IsGitHubAppApprovalTrusted("github-app"))
 
 	err = r.AddGitHubApp(testCtx, sv, "github-app", key, false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	err = r.TrustGitHubApp(testCtx, sv, "github-app", false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	err = r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	state, err = policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 	if err != nil {
@@ -767,15 +841,15 @@ func TestTrustGitHubApp(t *testing.T) {
 	}
 
 	rootMetadata, err = state.GetRootMetadata(false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	assert.True(t, rootMetadata.IsGitHubAppApprovalTrusted("github-app"))
 	_, err = dsse.VerifyEnvelope(testCtx, state.Metadata.RootEnvelope, []sslibdsse.Verifier{sv}, 1)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	// Test if we can trust again if already trusted
 	err = r.TrustGitHubApp(testCtx, sv, "github-app", false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	t.Run("miscellaneous error checking", func(t *testing.T) {
 		tempDir := t.TempDir()
@@ -808,22 +882,22 @@ func TestTrustGitHubApp(t *testing.T) {
 		key := tufv01.NewKeyFromSSLibKey(sv.MetadataKey())
 
 		err := r.AddGitHubApp(testCtx, sv, "", key, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		err = r.TrustGitHubApp(testCtx, sv, "", false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		err = r.TrustGitHubApp(testCtx, sv, "", false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		err = r.StagePolicy(testCtx, "", true, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		rootMetadata, err := state.GetRootMetadata(false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 		assert.True(t, rootMetadata.IsGitHubAppApprovalTrusted(tuf.GitHubAppRoleName))
 	})
 
@@ -867,18 +941,18 @@ func TestUntrustGitHubApp(t *testing.T) {
 	}
 
 	rootMetadata, err := state.GetRootMetadata(false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	assert.False(t, rootMetadata.IsGitHubAppApprovalTrusted("github-app"))
 
 	err = r.AddGitHubApp(testCtx, sv, "github-app", key, false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	err = r.TrustGitHubApp(testCtx, sv, "github-app", false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	err = r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	state, err = policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 	if err != nil {
@@ -886,16 +960,16 @@ func TestUntrustGitHubApp(t *testing.T) {
 	}
 
 	rootMetadata, err = state.GetRootMetadata(false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	assert.True(t, rootMetadata.IsGitHubAppApprovalTrusted("github-app"))
 	_, err = dsse.VerifyEnvelope(testCtx, state.Metadata.RootEnvelope, []sslibdsse.Verifier{sv}, 1)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	err = r.UntrustGitHubApp(testCtx, sv, "github-app", false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 	err = r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	state, err = policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 	if err != nil {
@@ -903,11 +977,11 @@ func TestUntrustGitHubApp(t *testing.T) {
 	}
 
 	rootMetadata, err = state.GetRootMetadata(false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	assert.False(t, rootMetadata.IsGitHubAppApprovalTrusted("github-app"))
 	_, err = dsse.VerifyEnvelope(testCtx, state.Metadata.RootEnvelope, []sslibdsse.Verifier{sv}, 1)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	t.Run("miscellaneous error checking", func(t *testing.T) {
 		tempDir := t.TempDir()
@@ -940,25 +1014,25 @@ func TestUntrustGitHubApp(t *testing.T) {
 		key := tufv01.NewKeyFromSSLibKey(sv.MetadataKey())
 
 		err := r.AddGitHubApp(testCtx, sv, "", key, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		err = r.TrustGitHubApp(testCtx, sv, "", false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		err = r.UntrustGitHubApp(testCtx, sv, "", false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		err = r.UntrustGitHubApp(testCtx, sv, "", false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		err = r.StagePolicy(testCtx, "", true, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		rootMetadata, err := state.GetRootMetadata(false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 		assert.False(t, rootMetadata.IsGitHubAppApprovalTrusted(tuf.GitHubAppRoleName))
 	})
 
@@ -1013,10 +1087,10 @@ func TestUpdateRootThreshold(t *testing.T) {
 	}
 
 	err = r.UpdateRootThreshold(testCtx, signer, 2, false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	err = r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	state, err = policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 	if err != nil {
@@ -1083,7 +1157,7 @@ func TestUpdateTopLevelTargetsThreshold(t *testing.T) {
 	}
 
 	err := r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 	if err != nil {
@@ -1110,10 +1184,10 @@ func TestUpdateTopLevelTargetsThreshold(t *testing.T) {
 	}
 
 	err = r.UpdateTopLevelTargetsThreshold(testCtx, sv, 2, false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	err = r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	state, err = policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 	if err != nil {
@@ -1162,31 +1236,63 @@ func TestUpdateTopLevelTargetsThreshold(t *testing.T) {
 }
 
 func TestSignRoot(t *testing.T) {
-	r := createTestRepositoryWithRoot(t, "")
+	t.Run("classical key", func(t *testing.T) {
+		r := createTestRepositoryWithRoot(t, "")
 
-	rootSigner := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
+		rootSigner := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
 
-	// Add targets key as a root key
-	secondKey := tufv01.NewKeyFromSSLibKey(ssh.NewKeyFromBytes(t, targetsPubKeyBytes))
-	if err := r.AddRootKey(testCtx, rootSigner, secondKey, false); err != nil {
-		t.Fatal(err)
-	}
+		// Add targets key as a root key
+		secondKey := tufv01.NewKeyFromSSLibKey(ssh.NewKeyFromBytes(t, targetsPubKeyBytes))
+		if err := r.AddRootKey(testCtx, rootSigner, secondKey, false); err != nil {
+			t.Fatal(err)
+		}
 
-	secondSigner := setupSSHKeysForSigning(t, targetsKeyBytes, targetsPubKeyBytes)
+		secondSigner := setupSSHKeysForSigning(t, targetsKeyBytes, targetsPubKeyBytes)
 
-	// Add signature to root
-	err := r.SignRoot(testCtx, secondSigner, false)
-	assert.Nil(t, err)
+		// Add signature to root
+		err := r.SignRoot(testCtx, secondSigner, false)
+		assert.NoError(t, err)
 
-	err = r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+		err = r.StagePolicy(testCtx, "", true, false)
+		require.NoError(t, err)
 
-	state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
-	if err != nil {
-		t.Fatal(err)
-	}
+		state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
+		if err != nil {
+			t.Fatal(err)
+		}
 
-	assert.Equal(t, 2, len(state.Metadata.RootEnvelope.Signatures))
+		assert.Equal(t, 2, len(state.Metadata.RootEnvelope.Signatures))
+	})
+
+	t.Run("PQC key", func(t *testing.T) {
+		common.CheckPQCSupport(t)
+
+		r := createTestRepositoryWithRoot(t, "")
+
+		rootSigner := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
+
+		// Add targets key as a root key
+		secondKey := tufv01.NewKeyFromSSLibKey(ssh.NewKeyFromBytes(t, rootPQCPubKeyBytes))
+		if err := r.AddRootKey(testCtx, rootSigner, secondKey, false); err != nil {
+			t.Fatal(err)
+		}
+
+		secondSigner := setupSSHKeysForSigning(t, rootPQCKeyBytes, rootPQCPubKeyBytes)
+
+		// Add signature to root
+		err := r.SignRoot(testCtx, secondSigner, false)
+		assert.NoError(t, err)
+
+		err = r.StagePolicy(testCtx, "", true, false)
+		require.NoError(t, err)
+
+		state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		assert.Equal(t, 2, len(state.Metadata.RootEnvelope.Signatures))
+	})
 
 	t.Run("miscellaneous error checking", func(t *testing.T) {
 		tempDir := t.TempDir()
@@ -1194,13 +1300,15 @@ func TestSignRoot(t *testing.T) {
 		nr := &Repository{r: newStorer(repo)}
 
 		// Test signCommit
-		err = repo.SetGitConfig("user.signingkey", "")
+		err := repo.SetGitConfig("user.signingkey", "")
 		if err != nil {
 			t.Fatal(err)
 		}
 
 		err = nr.SignRoot(testCtx, nil, true)
 		assert.ErrorIs(t, err, gitinterface.ErrSigningKeyNotSpecified)
+
+		rootSigner := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
 
 		// Test non-existent policy
 		err = nr.SignRoot(testCtx, rootSigner, false)
@@ -1227,10 +1335,10 @@ func TestAddGlobalRuleThreshold(t *testing.T) {
 	rootSigner := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
 
 	err = r.AddGlobalRuleThreshold(testCtx, rootSigner, "require-approval-for-main", []string{"git:refs/heads/main"}, 1, false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	err = r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	state, err = policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef) // we haven't applied
 	if err != nil {
@@ -1298,10 +1406,10 @@ func TestAddGlobalRuleBlockForcePushes(t *testing.T) {
 	rootSigner := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
 
 	err = r.AddGlobalRuleBlockForcePushes(testCtx, rootSigner, "block-force-pushes-for-main", []string{"git:refs/heads/main"}, false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	err = r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	state, err = policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef) // we haven't applied
 	if err != nil {
@@ -1352,10 +1460,10 @@ func TestRemoveGlobalRule(t *testing.T) {
 		rootSigner := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
 
 		err := r.AddGlobalRuleThreshold(testCtx, rootSigner, "require-approval-for-main", []string{"git:refs/heads/main"}, 1, false)
-		assert.Nil(t, err)
+		assert.NoError(t, err)
 
 		err = r.StagePolicy(testCtx, "", true, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 		if err != nil {
@@ -1371,10 +1479,10 @@ func TestRemoveGlobalRule(t *testing.T) {
 		assert.Len(t, globalRules, 1)
 
 		err = r.RemoveGlobalRule(testCtx, rootSigner, "require-approval-for-main", false)
-		assert.Nil(t, err)
+		assert.NoError(t, err)
 
 		err = r.StagePolicy(testCtx, "", true, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		state, err = policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 		if err != nil {
@@ -1396,10 +1504,10 @@ func TestRemoveGlobalRule(t *testing.T) {
 		rootSigner := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
 
 		err := r.AddGlobalRuleBlockForcePushes(testCtx, rootSigner, "block-force-pushes-for-main", []string{"git:refs/heads/main"}, false)
-		assert.Nil(t, err)
+		assert.NoError(t, err)
 
 		err = r.StagePolicy(testCtx, "", true, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 		if err != nil {
@@ -1415,10 +1523,10 @@ func TestRemoveGlobalRule(t *testing.T) {
 		assert.Len(t, globalRules, 1)
 
 		err = r.RemoveGlobalRule(testCtx, rootSigner, "block-force-pushes-for-main", false)
-		assert.Nil(t, err)
+		assert.NoError(t, err)
 
 		err = r.StagePolicy(testCtx, "", true, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		state, err = policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 		if err != nil {
@@ -1462,13 +1570,13 @@ func TestRemoveGlobalRule(t *testing.T) {
 		rootSigner := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
 
 		err := r.AddGlobalRuleBlockForcePushes(testCtx, rootSigner, "block-force-pushes-for-main", []string{"git:refs/heads/main"}, false)
-		assert.Nil(t, err)
+		assert.NoError(t, err)
 
 		err = r.RemoveGlobalRule(testCtx, rootSigner, "does-not-exist", false)
 		assert.ErrorIs(t, err, tuf.ErrGlobalRuleNotFound)
 
 		err = r.StagePolicy(testCtx, "", true, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 		if err != nil {
@@ -1521,10 +1629,10 @@ func TestUpdateGlobalRule(t *testing.T) {
 		rootSigner := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
 
 		err := r.AddGlobalRuleThreshold(testCtx, rootSigner, "require-approval-for-main", []string{"git:refs/heads/main"}, 1, false)
-		assert.Nil(t, err)
+		assert.NoError(t, err)
 
 		err = r.StagePolicy(testCtx, "", true, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 		if err != nil {
@@ -1540,10 +1648,10 @@ func TestUpdateGlobalRule(t *testing.T) {
 		assert.Len(t, globalRules, 1)
 
 		err = r.UpdateGlobalRuleThreshold(testCtx, rootSigner, "require-approval-for-main", []string{"git:refs/heads/main"}, 2, false)
-		assert.Nil(t, err)
+		assert.NoError(t, err)
 
 		err = r.StagePolicy(testCtx, "", true, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		state, err = policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 		if err != nil {
@@ -1568,10 +1676,10 @@ func TestUpdateGlobalRule(t *testing.T) {
 		rootSigner := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
 
 		err := r.AddGlobalRuleThreshold(testCtx, rootSigner, "require-approval-for-main", []string{"git:refs/heads/main"}, 1, false)
-		assert.Nil(t, err)
+		assert.NoError(t, err)
 
 		err = r.StagePolicy(testCtx, "", true, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 		if err != nil {
@@ -1587,10 +1695,10 @@ func TestUpdateGlobalRule(t *testing.T) {
 		assert.Len(t, globalRules, 1)
 
 		err = r.UpdateGlobalRuleThreshold(testCtx, rootSigner, "require-approval-for-main", []string{"git:refs/heads/*"}, 1, false)
-		assert.Nil(t, err)
+		assert.NoError(t, err)
 
 		err = r.StagePolicy(testCtx, "", true, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		state, err = policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 		if err != nil {
@@ -1615,10 +1723,10 @@ func TestUpdateGlobalRule(t *testing.T) {
 		rootSigner := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
 
 		err := r.AddGlobalRuleBlockForcePushes(testCtx, rootSigner, "block-force-pushes-for-main", []string{"git:refs/heads/main"}, false)
-		assert.Nil(t, err)
+		assert.NoError(t, err)
 
 		err = r.StagePolicy(testCtx, "", true, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 		if err != nil {
@@ -1634,10 +1742,10 @@ func TestUpdateGlobalRule(t *testing.T) {
 		assert.Len(t, globalRules, 1)
 
 		err = r.UpdateGlobalRuleBlockForcePushes(testCtx, rootSigner, "block-force-pushes-for-main", []string{"git:refs/heads/*"}, false)
-		assert.Nil(t, err)
+		assert.NoError(t, err)
 
 		err = r.StagePolicy(testCtx, "", true, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		state, err = policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 		if err != nil {
@@ -1685,10 +1793,10 @@ func TestUpdateGlobalRule(t *testing.T) {
 		rootSigner := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
 
 		err := r.AddGlobalRuleThreshold(testCtx, rootSigner, "require-approval-for-main", []string{"git:refs/heads/main"}, 1, false)
-		assert.Nil(t, err)
+		assert.NoError(t, err)
 
 		err = r.StagePolicy(testCtx, "", true, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 		if err != nil {
@@ -1729,10 +1837,10 @@ func TestUpdateGlobalRule(t *testing.T) {
 		rootSigner := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
 
 		err := r.AddGlobalRuleBlockForcePushes(testCtx, rootSigner, "block-force-pushes-for-main", []string{"git:refs/heads/main"}, false)
-		assert.Nil(t, err)
+		assert.NoError(t, err)
 
 		err = r.StagePolicy(testCtx, "", true, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 		if err != nil {
@@ -1772,10 +1880,10 @@ func TestUpdateGlobalRule(t *testing.T) {
 		rootSigner := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
 
 		err := r.AddGlobalRuleBlockForcePushes(testCtx, rootSigner, "block-force-pushes-for-main", []string{"git:refs/heads/main"}, false)
-		assert.Nil(t, err)
+		assert.NoError(t, err)
 
 		err = r.StagePolicy(testCtx, "", true, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 		if err != nil {
@@ -1815,10 +1923,10 @@ func TestUpdateGlobalRule(t *testing.T) {
 		rootSigner := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
 
 		err := r.AddGlobalRuleThreshold(testCtx, rootSigner, "require-approval-for-main", []string{"git:refs/heads/main"}, 1, false)
-		assert.Nil(t, err)
+		assert.NoError(t, err)
 
 		err = r.StagePolicy(testCtx, "", true, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 		if err != nil {
@@ -1896,17 +2004,17 @@ func TestListGlobalRules(t *testing.T) {
 		rootSigner := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
 
 		err := r.AddGlobalRuleThreshold(testCtx, rootSigner, "require-approval-for-main", []string{"git:refs/heads/main"}, 1, false, trustpolicyopts.WithRSLEntry())
-		assert.Nil(t, err)
+		assert.NoError(t, err)
 
 		globalRules, err := r.ListGlobalRules(testCtx, policy.PolicyStagingRef)
-		assert.Nil(t, err)
+		assert.NoError(t, err)
 		assert.Len(t, globalRules, 1)
 
 		err = r.RemoveGlobalRule(testCtx, rootSigner, "require-approval-for-main", false, trustpolicyopts.WithRSLEntry())
-		assert.Nil(t, err)
+		assert.NoError(t, err)
 
 		globalRules, err = r.ListGlobalRules(testCtx, policy.PolicyStagingRef)
-		assert.Nil(t, err)
+		assert.NoError(t, err)
 		assert.Empty(t, globalRules)
 	})
 }
@@ -1933,13 +2041,13 @@ func TestAddPropagationDirective(t *testing.T) {
 		rootSigner := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
 
 		err = r.AddPropagationDirective(testCtx, rootSigner, "test", "https://example.com/git/repository", "refs/heads/main", "", "refs/heads/main", "upstream/", false)
-		assert.Nil(t, err)
+		assert.NoError(t, err)
 
 		err = r.AddPropagationDirective(testCtx, rootSigner, "test", "https://example.com/git/other-repository", "refs/heads/feature", "", "refs/heads/feature", "other-upstream/", false)
 		assert.ErrorIs(t, err, tuf.ErrPropagationDirectiveAlreadyExists)
 
 		err = r.StagePolicy(testCtx, "", true, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		state, err = policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef) // we haven't applied
 		if err != nil {
@@ -1975,13 +2083,13 @@ func TestAddPropagationDirective(t *testing.T) {
 		rootSigner := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
 
 		err = r.AddPropagationDirective(testCtx, rootSigner, "test", "https://example.com/git/repository", "refs/heads/main", "upstreamPath/", "refs/heads/main", "upstream/", false)
-		assert.Nil(t, err)
+		assert.NoError(t, err)
 
 		err = r.AddPropagationDirective(testCtx, rootSigner, "test", "https://example.com/git/other-repository", "refs/heads/feature", "otherUpstreamPath/", "refs/heads/feature", "other-upstream/", false)
 		assert.ErrorIs(t, err, tuf.ErrPropagationDirectiveAlreadyExists)
 
 		err = r.StagePolicy(testCtx, "", true, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		state, err = policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef) // we haven't applied
 		if err != nil {
@@ -2048,16 +2156,16 @@ func TestUpdatePropagationDirective(t *testing.T) {
 		rootSigner := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
 
 		err = r.AddPropagationDirective(testCtx, rootSigner, "test", "https://example.com/git/repository", "refs/heads/main", "upstreamPath/", "refs/heads/main", "upstream/", false)
-		assert.Nil(t, err)
+		assert.NoError(t, err)
 
 		err = r.StagePolicy(testCtx, "", true, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		err = r.UpdatePropagationDirective(testCtx, rootSigner, "test", "https://newexample.com/git/repository", "refs/newheads/main", "upstreamPath/", "refs/newheads/main", "newupstream/", false)
-		assert.Nil(t, err)
+		assert.NoError(t, err)
 
 		err = r.StagePolicy(testCtx, "", true, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		state, err = policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef) // we haven't applied
 		if err != nil {
@@ -2093,16 +2201,16 @@ func TestUpdatePropagationDirective(t *testing.T) {
 		rootSigner := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
 
 		err = r.AddPropagationDirective(testCtx, rootSigner, "test", "https://example.com/git/repository", "refs/heads/main", "upstreamPath/", "refs/heads/main", "upstream/", false)
-		assert.Nil(t, err)
+		assert.NoError(t, err)
 
 		err = r.StagePolicy(testCtx, "", true, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		err = r.UpdatePropagationDirective(testCtx, rootSigner, "test", "https://newexample.com/git/repository", "refs/newheads/main", "upstreamPath/", "refs/newheads/main", "newupstream/", false)
-		assert.Nil(t, err)
+		assert.NoError(t, err)
 
 		err = r.StagePolicy(testCtx, "", true, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		state, err = policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef) // we haven't applied
 		if err != nil {
@@ -2169,10 +2277,10 @@ func TestRemovePropagationDirective(t *testing.T) {
 		rootSigner := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
 
 		err = r.AddPropagationDirective(testCtx, rootSigner, "test", "https://example.com/git/repository", "refs/heads/main", "upstreamPath/", "refs/heads/main", "upstream/", false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		err = r.StagePolicy(testCtx, "", true, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		state, err = policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef) // we haven't applied
 		if err != nil {
@@ -2189,10 +2297,10 @@ func TestRemovePropagationDirective(t *testing.T) {
 		require.Equal(t, tufv01.NewPropagationDirective("test", "https://example.com/git/repository", "refs/heads/main", "upstreamPath/", "refs/heads/main", "upstream/"), directives[0])
 
 		err = r.RemovePropagationDirective(testCtx, rootSigner, "test", false)
-		assert.Nil(t, err)
+		assert.NoError(t, err)
 
 		err = r.StagePolicy(testCtx, "", true, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		state, err = policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef) // we haven't applied
 		if err != nil {
@@ -2230,10 +2338,10 @@ func TestRemovePropagationDirective(t *testing.T) {
 		rootSigner := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
 
 		err = r.AddPropagationDirective(testCtx, rootSigner, "test", "https://example.com/git/repository", "refs/heads/main", "", "refs/heads/main", "upstream/", false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		err = r.StagePolicy(testCtx, "", true, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		state, err = policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef) // we haven't applied
 		if err != nil {
@@ -2250,10 +2358,10 @@ func TestRemovePropagationDirective(t *testing.T) {
 		require.Equal(t, tufv02.NewPropagationDirective("test", "https://example.com/git/repository", "refs/heads/main", "", "refs/heads/main", "upstream/"), directives[0])
 
 		err = r.RemovePropagationDirective(testCtx, rootSigner, "test", false)
-		assert.Nil(t, err)
+		assert.NoError(t, err)
 
 		err = r.StagePolicy(testCtx, "", true, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		state, err = policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef) // we haven't applied
 		if err != nil {
@@ -2304,18 +2412,18 @@ func TestIncrementRootVersion(t *testing.T) {
 	r := createTestRepositoryWithRoot(t, "")
 
 	state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyRef)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	oldRootMetadata, err := state.GetRootMetadata(false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	rootSigner := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
 
 	err = r.IncrementRootVersion(testCtx, rootSigner, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	err = r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	state, err = policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 	if err != nil {
@@ -2323,7 +2431,7 @@ func TestIncrementRootVersion(t *testing.T) {
 	}
 
 	newRootMetadata, err := state.GetRootMetadata(false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	assert.Equal(t, oldRootMetadata.GetVersion()+1, newRootMetadata.GetVersion())
 
@@ -2367,13 +2475,13 @@ func TestListPropagationDirectives(t *testing.T) {
 		rootSigner := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
 
 		err := r.AddPropagationDirective(testCtx, rootSigner, "sync-main", "https://example.com/upstream", "refs/heads/main", "", "refs/heads/main", "upstream/", false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		err = r.StagePolicy(testCtx, "", true, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		directives, err := r.ListPropagationDirectives(testCtx, policy.PolicyStagingRef)
-		require.Nil(t, err)
+		require.NoError(t, err)
 		require.Len(t, directives, 1)
 
 		assert.Equal(t, "sync-main", directives[0].GetName())
@@ -2382,13 +2490,13 @@ func TestListPropagationDirectives(t *testing.T) {
 		assert.Equal(t, "refs/heads/main", directives[0].GetDownstreamReference())
 
 		err = r.RemovePropagationDirective(testCtx, rootSigner, "sync-main", false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		err = r.StagePolicy(testCtx, "", true, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		directives, err = r.ListPropagationDirectives(testCtx, policy.PolicyStagingRef)
-		require.Nil(t, err)
+		require.NoError(t, err)
 		assert.Empty(t, directives)
 	})
 
@@ -2397,13 +2505,13 @@ func TestListPropagationDirectives(t *testing.T) {
 		rootSigner := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
 
 		err := r.AddPropagationDirective(testCtx, rootSigner, "sync-main", "https://example.com/upstream", "refs/heads/main", "", "refs/heads/main", "upstream/", false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		err = r.StagePolicy(testCtx, "", true, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		directives, err := r.ListPropagationDirectives(testCtx, "policy-staging")
-		require.Nil(t, err)
+		require.NoError(t, err)
 		require.Len(t, directives, 1)
 
 		assert.Equal(t, "sync-main", directives[0].GetName())
@@ -2428,23 +2536,23 @@ func TestEnableController(t *testing.T) {
 	rootSigner := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
 
 	state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	rootMetadata, err := state.GetRootMetadata(false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 	assert.False(t, rootMetadata.IsController())
 
 	err = r.EnableController(testCtx, rootSigner, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	err = r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	state, err = policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	rootMetadata, err = state.GetRootMetadata(false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 	assert.True(t, rootMetadata.IsController())
 
 	// If repository is already a controller, EnableController should be a no-op
@@ -2493,22 +2601,22 @@ func TestDisableController(t *testing.T) {
 	rootSigner := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
 
 	err := r.EnableController(testCtx, rootSigner, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	err = r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	err = r.DisableController(testCtx, rootSigner, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	err = r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	rootMetadata, err := state.GetRootMetadata(false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 	assert.False(t, rootMetadata.IsController())
 
 	// If repository is already not a controller, DisableController should be a no-op
@@ -2558,16 +2666,16 @@ func TestAddControllerRepository(t *testing.T) {
 	rootPrincipal := tufv01.NewKeyFromSSLibKey(rootSigner.MetadataKey())
 
 	err := r.AddControllerRepository(testCtx, rootSigner, "controller-repo", "https://example.com/controller", []tuf.Principal{rootPrincipal}, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	err = r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	rootMetadata, err := state.GetRootMetadata(false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	controllerRepos := rootMetadata.GetControllerRepositories()
 	require.Len(t, controllerRepos, 1)
@@ -2610,19 +2718,19 @@ func TestAddNetworkRepository(t *testing.T) {
 	rootPrincipal := tufv01.NewKeyFromSSLibKey(rootSigner.MetadataKey())
 
 	err := r.EnableController(testCtx, rootSigner, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	err = r.AddNetworkRepository(testCtx, rootSigner, "network-repo", "https://example.com/network", []tuf.Principal{rootPrincipal}, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	err = r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	rootMetadata, err := state.GetRootMetadata(false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	networkRepos := rootMetadata.GetNetworkRepositories()
 	require.Len(t, networkRepos, 1)

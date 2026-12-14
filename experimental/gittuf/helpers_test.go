@@ -26,6 +26,8 @@ var (
 	gpgUnauthorizedKeyBytes = artifacts.GPGKey2Private
 	rootKeyBytes            = artifacts.SSHRSAPrivate
 	rootPubKeyBytes         = artifacts.SSHRSAPublicSSH
+	rootPQCKeyBytes         = artifacts.SSHMLDSAPrivate
+	rootPQCPubKeyBytes      = artifacts.SSHMLDSAPublicSSH
 	targetsKeyBytes         = artifacts.SSHECDSAPrivate
 	targetsPubKeyBytes      = artifacts.SSHECDSAPublicSSH
 	rsaKeyBytes             = artifacts.SSHRSAPrivate
