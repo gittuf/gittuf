@@ -36,15 +36,6 @@ func (r *Repository) GetFilePathsChangedByCommit(commitID Hash) ([]string, error
 	}
 
 	if len(parentCommitIDs) > 1 {
-		// Check if tree matches last commit
-		stdOut, err := r.executor("diff-tree", "--no-commit-id", "--name-only", "-r", "-z", parentCommitIDs[len(parentCommitIDs)-1].String(), commitID.String()).withPreserveSpaces().executeString()
-		if err != nil {
-			return nil, fmt.Errorf("unable to diff commit against last parent commit: %w", err)
-		}
-		if stdOut == "" {
-			return nil, nil
-		}
-
 		pathSet := map[string]bool{}
 		for _, parentCommitID := range parentCommitIDs {
 			stdOut, err := r.executor("diff-tree", "--no-commit-id", "--name-only", "-r", "-z", parentCommitID.String(), commitID.String()).withPreserveSpaces().executeString()
@@ -52,7 +43,7 @@ func (r *Repository) GetFilePathsChangedByCommit(commitID Hash) ([]string, error
 				return nil, fmt.Errorf("unable to diff commit against parent: %w", err)
 			}
 			if stdOut == "" {
-				continue
+				return nil, nil
 			}
 
 			paths := splitPathsOnNUL(stdOut)

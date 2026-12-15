@@ -223,6 +223,37 @@ func TestGetFilePathsChangedByCommitRepository(t *testing.T) {
 			assert.Nil(t, diffs)
 		})
 
+		t.Run("merge commit with commit matching first parent "+name, func(t *testing.T) {
+			treeA, err := treeBuilder.WriteTreeFromEntries([]TreeEntry{NewEntryBlob(test.input[0], blobIDs[0])})
+			require.NoError(t, err)
+
+			treeB, err := treeBuilder.WriteTreeFromEntries([]TreeEntry{NewEntryBlob(test.input[0], blobIDs[1])})
+			require.NoError(t, err)
+
+			mainBranch := testNameToRefName(t.Name())
+			featureBranch := testNameToRefName(t.Name() + " feature branch")
+
+			// Write common commit for both branches
+			cCommon, err := repo.Commit(emptyTree, mainBranch, "Initial commit\n", false)
+			require.NoError(t, err)
+			if err := repo.SetReference(featureBranch, cCommon); err != nil {
+				t.Fatal(err)
+			}
+
+			cA, err := repo.Commit(treeA, mainBranch, "Test commit\n", false)
+			require.NoError(t, err)
+
+			cB, err := repo.Commit(treeB, featureBranch, "Test commit\n", false)
+			require.NoError(t, err)
+
+			// Create a merge commit whose tree matches its first parent (cA)
+			cM := repo.commitWithParents(t, treeA, []Hash{cA, cB}, "Merge commit\n", false)
+
+			diffs, err := repo.GetFilePathsChangedByCommit(cM)
+			assert.NoError(t, err)
+			assert.Nil(t, diffs)
+		})
+
 		t.Run("merge commit with no matching parent "+name, func(t *testing.T) {
 			treeA, err := treeBuilder.WriteTreeFromEntries([]TreeEntry{NewEntryBlob(test.input[0], blobIDs[0])})
 			require.NoError(t, err)
