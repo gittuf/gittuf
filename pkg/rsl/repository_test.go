@@ -1831,6 +1831,63 @@ func TestSkipAllInvalidReferenceEntriesForRef(t *testing.T) {
 
 		assert.Equal(t, originalLatestEntry, newLatestEntry)
 	})
+
+	t.Run("ignore entries for other refs", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		repo := gitinterface.CreateTestGitRepository(t, tmpDir, false)
+
+		treeBuilder := gitinterface.NewTreeBuilder(repo)
+		emptyTreeHash, err := treeBuilder.WriteTreeFromEntries(nil)
+		require.Nil(t, err)
+
+		mainCommit1, err := repo.Commit(emptyTreeHash, "refs/heads/main", "Main commit 1\n", false)
+		require.Nil(t, err)
+		if err := NewReferenceEntry("refs/heads/main", mainCommit1).Commit(repo, false); err != nil {
+			t.Fatal(err)
+		}
+		firstMainEntry, err := GetLatestEntry(repo)
+		require.Nil(t, err)
+
+		// Record an entry for another branch in between main entries
+		otherCommit, err := repo.Commit(emptyTreeHash, "refs/heads/other", "Other commit\n", false)
+		require.Nil(t, err)
+		if err := NewReferenceEntry("refs/heads/other", otherCommit).Commit(repo, false); err != nil {
+			t.Fatal(err)
+		}
+
+		mainCommit2, err := repo.Commit(emptyTreeHash, "refs/heads/main", "Main commit 2\n", false)
+		require.Nil(t, err)
+		if err := NewReferenceEntry("refs/heads/main", mainCommit2).Commit(repo, false); err != nil {
+			t.Fatal(err)
+		}
+		secondMainEntry, err := GetLatestEntry(repo)
+		require.Nil(t, err)
+
+		// Rewrite refs/heads/main to a new root commit
+		if err := repo.SetReference("refs/heads/main", gitinterface.ZeroHash); err != nil {
+			t.Fatal(err)
+		}
+		newMainCommit, err := repo.Commit(emptyTreeHash, "refs/heads/main", "Rewritten main commit\n", false)
+		require.Nil(t, err)
+		if err := NewReferenceEntry("refs/heads/main", newMainCommit).Commit(repo, false); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := SkipAllInvalidReferenceEntriesForRef(repo, "refs/heads/main", false); err != nil {
+			t.Fatal(err)
+		}
+
+		latestEntry, err := GetLatestEntry(repo)
+		require.Nil(t, err)
+
+		annotationEntry, isAnnotation := latestEntry.(*AnnotationEntry)
+		if !isAnnotation {
+			t.Fatal("invalid entry type")
+		}
+
+		// Both rewritten main entries should be skipped (newest first); the other-branch entry must not be skipped
+		assert.Equal(t, []githash.Hash{secondMainEntry.GetID(), firstMainEntry.GetID()}, annotationEntry.RSLEntryIDs)
+	})
 }
 
 func TestGetFirstReferenceUpdaterEntryForCommit(t *testing.T) {

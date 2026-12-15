@@ -969,7 +969,7 @@ func SkipAllInvalidReferenceEntriesForRef(storer gitstore.Storer, targetRef stri
 	entriesToSkip := []githash.Hash{}
 
 	for {
-		if entry, ok := iterator.(*ReferenceEntry); ok {
+		if entry, ok := iterator.(*ReferenceEntry); ok && entry.RefName == targetRef {
 			isAncestor, err := storer.KnowsCommit(latestEntry.GetTargetID(), entry.TargetID)
 			if err != nil {
 				return err
