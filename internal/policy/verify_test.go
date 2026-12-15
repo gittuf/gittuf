@@ -3009,6 +3009,43 @@ func TestVerifyRelativeForRef(t *testing.T) {
 		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
 	})
+
+	t.Run("with recovery for tag", func(t *testing.T) {
+		t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+		t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
+
+		repo, _ := createTestRepository(t, createTestStateWithTagPolicy)
+		refName := "refs/heads/main"
+		commitIDs := common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 2, gpgKeyBytes)
+
+		tagRefName := gitinterface.TagReferenceName("v1")
+		validTagID := common.CreateTestSignedTag(t, repo, "v1", commitIDs[0], gpgKeyBytes)
+		firstEntry := rsl.NewReferenceEntry(tagRefName, validTagID)
+		firstEntryID := common.CreateTestRSLReferenceEntryCommit(t, repo, firstEntry, gpgKeyBytes)
+		firstEntry.ID = firstEntryID
+
+		// Unauthorized tag update
+		invalidTagID := common.CreateTestSignedTag(t, repo, "v1-bad", commitIDs[1], gpgUnauthorizedKeyBytes)
+		invalidEntry := rsl.NewReferenceEntry(tagRefName, invalidTagID)
+		invalidEntryID := common.CreateTestRSLReferenceEntryCommit(t, repo, invalidEntry, gpgUnauthorizedKeyBytes)
+		invalidEntry.ID = invalidEntryID
+
+		verifier := NewPolicyVerifier(repo)
+		err := verifier.VerifyRelativeForRef(testCtx, firstEntry, invalidEntry, tagRefName)
+		assert.ErrorIs(t, err, ErrVerificationFailed)
+
+		// Skip invalid entry and restore tag to original target
+		annotation := rsl.NewAnnotationEntry([]githash.Hash{invalidEntryID}, true, "invalid tag entry")
+		common.CreateTestRSLAnnotationEntryCommit(t, repo, annotation, gpgKeyBytes)
+
+		fixEntry := rsl.NewReferenceEntry(tagRefName, validTagID)
+		fixEntryID := common.CreateTestRSLReferenceEntryCommit(t, repo, fixEntry, gpgKeyBytes)
+		fixEntry.ID = fixEntryID
+
+		verifier = NewPolicyVerifier(repo)
+		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, fixEntry, tagRefName)
+		assert.NoError(t, err)
+	})
 }
 
 func TestVerifyEntry(t *testing.T) {
