@@ -542,7 +542,7 @@ func TestGetMergeTree(t *testing.T) {
 }
 
 func TestCreateSubtreeFromUpstreamRepository(t *testing.T) {
-	t.Run("subtree into bare HEAD with git suffix", func(t *testing.T) {
+	t.Run("subtree into bare repository with .git suffix", func(t *testing.T) {
 		downstream := CreateTestGitRepository(t, filepath.Join(t.TempDir(), "downstream.git"), true)
 		upstream := CreateTestGitRepository(t, t.TempDir(), true)
 

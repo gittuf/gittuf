@@ -35,6 +35,10 @@ func TestCloneAndFetchRepositoryIsBare(t *testing.T) {
 			repo, err := CloneAndFetchRepository(upstream.GetGitDir(), dir, "", nil, tt.bare)
 			require.NoError(t, err)
 			assert.Equal(t, tt.bare, repo.IsBare())
+
+			loadedRepo, err := LoadRepository(dir)
+			require.NoError(t, err)
+			assert.Equal(t, tt.bare, loadedRepo.IsBare())
 		})
 	}
 }
