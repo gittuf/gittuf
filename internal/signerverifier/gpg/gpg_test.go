@@ -80,6 +80,27 @@ func TestGPG(t *testing.T) {
 	}
 }
 
+func TestSignReportsGPGStderr(t *testing.T) {
+	// Only the public half of the key is imported, so gpg can export it and the
+	// signer is built the usual way, but there is no secret key to sign with.
+	SetupTestGPGHomeDir(t, artifacts.GPGKey2Public)
+
+	pubKey, err := LoadGPGKeyFromBytes(artifacts.GPGKey2Public)
+	require.NoError(t, err)
+
+	signer, err := NewSignerFromKeyID(pubKey.KeyID)
+	require.NoError(t, err)
+
+	_, err = signer.Sign(t.Context(), []byte("DATA"))
+	require.Error(t, err)
+
+	// Sign asks gpg for machine readable status on fd 2, so the reason sits on
+	// stderr. The assertion is on that status rather than on the human readable
+	// line beside it, which gpg translates and the fr_FR test job would see in
+	// French.
+	assert.Contains(t, err.Error(), "[GNUPG:]")
+}
+
 func TestVerifyExpiration(t *testing.T) {
 	t.Parallel()
 
