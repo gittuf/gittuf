@@ -667,6 +667,58 @@ func TestStateVerify(t *testing.T) {
 		assert.Nil(t, err)
 	})
 
+	t.Run("with cyclic delegations", func(t *testing.T) {
+		t.Parallel()
+		signer := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
+		key := tufv01.NewKeyFromSSLibKey(signer.MetadataKey())
+
+		rootMetadata, err := InitializeRootMetadata(key)
+		require.Nil(t, err)
+		require.Nil(t, rootMetadata.AddPrimaryRuleFilePrincipal(key))
+		rootEnv, err := dsse.CreateEnvelope(rootMetadata)
+		require.Nil(t, err)
+		rootEnv, err = dsse.SignEnvelope(testCtx, rootEnv, signer)
+		require.Nil(t, err)
+
+		targetsMetadata := InitializeTargetsMetadata()
+		require.Nil(t, targetsMetadata.AddPrincipal(key))
+		require.Nil(t, targetsMetadata.AddRule("role-a", []string{key.KeyID}, []string{"file:*"}, 1))
+		targetsEnv, err := dsse.CreateEnvelope(targetsMetadata)
+		require.Nil(t, err)
+		targetsEnv, err = dsse.SignEnvelope(testCtx, targetsEnv, signer)
+		require.Nil(t, err)
+
+		roleAMetadata := InitializeTargetsMetadata()
+		require.Nil(t, roleAMetadata.AddPrincipal(key))
+		require.Nil(t, roleAMetadata.AddRule("role-b", []string{key.KeyID}, []string{"file:*"}, 1))
+		roleAEnv, err := dsse.CreateEnvelope(roleAMetadata)
+		require.Nil(t, err)
+		roleAEnv, err = dsse.SignEnvelope(testCtx, roleAEnv, signer)
+		require.Nil(t, err)
+
+		roleBMetadata := InitializeTargetsMetadata()
+		require.Nil(t, roleBMetadata.AddPrincipal(key))
+		require.Nil(t, roleBMetadata.AddRule("role-a", []string{key.KeyID}, []string{"file:*"}, 1))
+		roleBEnv, err := dsse.CreateEnvelope(roleBMetadata)
+		require.Nil(t, err)
+		roleBEnv, err = dsse.SignEnvelope(testCtx, roleBEnv, signer)
+		require.Nil(t, err)
+
+		state := &State{
+			Metadata: &StateMetadata{
+				RootEnvelope:    rootEnv,
+				TargetsEnvelope: targetsEnv,
+				DelegationEnvelopes: map[string]*sslibdsse.Envelope{
+					"role-a": roleAEnv,
+					"role-b": roleBEnv,
+				},
+			},
+		}
+
+		err = state.Verify(testCtx)
+		assert.Nil(t, err)
+	})
+
 	t.Run("successful verification with multiple repositories", func(t *testing.T) {
 		controllerRepositoryLocation := t.TempDir()
 		networkRepositoryLocation := t.TempDir()
