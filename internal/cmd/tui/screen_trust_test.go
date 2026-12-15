@@ -99,3 +99,65 @@ func TestTrustScreenInteractiveNavigation(t *testing.T) {
 	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
 	tm.WaitFinished(t, teatest.WithFinalTimeout(time.Second*15))
 }
+
+func TestTrustKeysThresholdsFormRendersErrorDialog(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name         string
+		actionTitle  string
+		wantScreen   screen
+		formTitle    string
+		errorTitle   string
+		errorMessage string
+	}{
+		{
+			name:         "key form",
+			actionTitle:  "Add Root Key",
+			wantScreen:   screenTrustKeyForm,
+			formTitle:    "Trust Key Form",
+			errorTitle:   "Add Root Key Failed",
+			errorMessage: "unable to load public key",
+		},
+		{
+			name:         "threshold form",
+			actionTitle:  "Update Root Threshold",
+			wantScreen:   screenTrustThresholdForm,
+			formTitle:    "Threshold Form",
+			errorTitle:   "Update Root Threshold Failed",
+			errorMessage: "threshold exceeds number of keys",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			m := initialModel(context.Background(), &options{
+				readOnly:   false,
+				targetRef:  "policy",
+				signingKey: "dummy-key",
+			})
+			m.width = 100
+			m.height = 30
+
+			m.trustKeysScreen.selectAction(tc.actionTitle, &m)
+			require.Equal(t, tc.wantScreen, m.screen)
+
+			m.openErrorDialog(tc.errorTitle, tc.errorMessage)
+			viewWithDialog := m.View()
+			assert.Contains(t, viewWithDialog, tc.errorTitle)
+			assert.Contains(t, viewWithDialog, tc.errorMessage)
+			assert.Contains(t, viewWithDialog, "Press Enter or Esc to close.")
+
+			updated, _ := m.updateInternal(tea.KeyMsg{Type: tea.KeyEsc})
+			resModel := updated.(model)
+			assert.Nil(t, resModel.errorDialog)
+
+			viewAfterDismiss := resModel.View()
+			assert.Contains(t, viewAfterDismiss, tc.formTitle)
+			assert.NotContains(t, viewAfterDismiss, tc.errorTitle)
+			assert.NotContains(t, viewAfterDismiss, "Press Enter or Esc to close.")
+		})
+	}
+}
