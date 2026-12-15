@@ -26,6 +26,8 @@ jobs:
         cache: true
     - name: Check Coverage
       run: |
+        eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+        brew install openssh
         go test -covermode=atomic -coverprofile='unfiltered_coverage.cov' `go list ./... | grep -v -f .test_ignore.txt`
         grep -v -f .test_ignore.txt unfiltered_coverage.cov > coverage.cov
     - name: Coveralls Parallel
