@@ -4,7 +4,11 @@
 package common //nolint:revive
 
 import (
+	"crypto/fips140"
 	"fmt"
+	"os/exec"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -36,6 +40,9 @@ var (
 		},
 	}
 	TestClock = clockwork.NewFakeClockAt(time.Date(1995, time.October, 26, 9, 0, 0, 0, time.UTC))
+
+	pqcSync sync.Once
+	skipPQC string
 )
 
 // CreateTestRSLReferenceEntryCommit is a test helper used to create a
@@ -219,4 +226,35 @@ func CreateTestUnsignedTag(t *testing.T, repo *gitinterface.Repository, tagName 
 	}
 
 	return tagID
+}
+
+// CheckPQCSupport checks whether the underlying system supports PQC keys for
+// tests. It checks that GOFIPS is not set to v1.0.0, and queries the SSH binary
+// on the system for support for ssh-mldsa44-ed25519 keys.
+//
+// If any check fails, the test is skipped with a notice advertising the lack
+// of PQC support.
+func CheckPQCSupport(t *testing.T) {
+	t.Helper()
+
+	pqcSync.Do(func() {
+		if fips140.Enabled() && fips140.Version() == "v1.0.0" {
+			skipPQC = "skipping PQC support tests, as GOFIPS is enabled at version v1.0.0"
+		}
+
+		cmd := exec.Command("ssh", "-Q", "key")
+		output, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if !strings.Contains(string(output), "ssh-mldsa44-ed25519\n") &&
+			!strings.Contains(string(output), "ssh-mldsa44-ed25519\r\n") {
+			skipPQC = "skipping PQC support tests, as SSH does not report supporting ssh-mldsa44-ed25519"
+		}
+	})
+
+	if skipPQC != "" {
+		t.Skip(skipPQC)
+	}
 }
