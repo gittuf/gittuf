@@ -627,6 +627,10 @@ func (r *Repository) sync(remoteName string, overwriteLocalRefs bool) ([]string,
 			}
 		}
 
+		if err := r.updateWorktreeForReferences(referenceUpdateDirectives); err != nil {
+			return nil, err
+		}
+
 		for refName, tip := range referenceUpdateDirectives {
 			if err := r.r.SetReference(refName, tip); err != nil {
 				return nil, err
@@ -634,7 +638,6 @@ func (r *Repository) sync(remoteName string, overwriteLocalRefs bool) ([]string,
 		}
 
 		// non error exit
-		// TODO: restore worktree if checked out HEAD is in divergedRefs
 		return nil, nil
 	}
 
@@ -716,6 +719,10 @@ func (r *Repository) sync(remoteName string, overwriteLocalRefs bool) ([]string,
 		referenceUpdateDirectives[refName] = remoteTip
 	}
 
+	if err := r.updateWorktreeForReferences(referenceUpdateDirectives); err != nil {
+		return nil, err
+	}
+
 	for refName, expectedTip := range referenceUpdateDirectives {
 		if err := r.r.SetReference(refName, expectedTip); err != nil {
 			return nil, fmt.Errorf("unable to update local reference '%s'", refName)
@@ -725,6 +732,34 @@ func (r *Repository) sync(remoteName string, overwriteLocalRefs bool) ([]string,
 	// non error exit
 	slog.Debug("Updated local RSL!")
 	return nil, nil
+}
+
+// updateWorktreeForReferences brings the index and worktree up to date when the
+// branch checked out at HEAD is one of the references sync is about to move.
+// Otherwise, the branch would point to the new tip while the worktree still has
+// the old contents, and the next commit would silently undo the upstream
+// changes. It runs before any reference is moved, so if local changes would be
+// overwritten, sync stops with nothing updated.
+func (r *Repository) updateWorktreeForReferences(referenceUpdateDirectives map[string]githash.Hash) error {
+	for refName, newTip := range referenceUpdateDirectives {
+		if refName == rsl.Ref {
+			continue
+		}
+
+		oldTip, err := r.r.GetReference(refName)
+		if err != nil {
+			if errors.Is(err, gitinterface.ErrReferenceNotFound) {
+				continue
+			}
+			return err
+		}
+
+		if err := r.r.UpdateWorktreeForReference(refName, oldTip, newTip); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 func getRSLEntriesUntil(repo gitstore.Storer, start, until githash.Hash) ([]rsl.Entry, error) {
