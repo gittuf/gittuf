@@ -39,3 +39,9 @@ var SSHED25519Private []byte
 
 //go:embed testdata/keys/ssh/ed25519_enc
 var SSHED25519PrivateEnc []byte
+
+//go:embed testdata/keys/ssh/mldsa
+var SSHMLDSAPrivate []byte
+
+//go:embed testdata/keys/ssh/mldsa.pub
+var SSHMLDSAPublicSSH []byte

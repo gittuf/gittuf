@@ -11,7 +11,7 @@ require (
 	github.com/danwakefield/fnmatch v0.0.0-20160403171240-cbb64ac3d964
 	github.com/go-git/go-git/v6 v6.0.0-beta.2
 	github.com/google/go-github/v61 v61.0.0
-	github.com/hiddeco/sshsig v0.4.0
+	github.com/hiddeco/sshsig v0.6.0
 	github.com/in-toto/attestation v1.2.0
 	github.com/jonboulle/clockwork v0.5.0
 	github.com/mattn/go-isatty v0.0.24
@@ -26,7 +26,7 @@ require (
 	github.com/sigstore/sigstore-go v1.4.1
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
-	golang.org/x/crypto v0.59.0
+	golang.org/x/crypto v0.60.0
 	google.golang.org/protobuf v1.36.12
 )
 
