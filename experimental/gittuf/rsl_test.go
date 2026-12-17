@@ -793,6 +793,83 @@ func TestReconcileLocalRSLWithRemote(t *testing.T) {
 		assert.True(t, latestAfter.(*rsl.ReferenceEntry).SkippedBy(annotationsAfter), "skip annotation must still apply to the reapplied entry")
 	})
 
+	t.Run("remote and local have diverged, annotation on entry not in RSL is dropped", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		remoteR := gitinterface.CreateTestGitRepository(t, tmpDir, false)
+		remoteRepo := &Repository{r: newStorer(remoteR)}
+
+		emptyTreeHash, err := gitinterface.NewTreeBuilder(remoteR).WriteTreeFromEntries(nil)
+		require.NoError(t, err)
+
+		_, err = remoteR.Commit(emptyTreeHash, refName, "Test commit", false)
+		require.NoError(t, err)
+		require.NoError(t, remoteRepo.RecordRSLEntryForReference(testCtx, refName, false, rslopts.WithRecordLocalOnly()))
+
+		localTmpDir := filepath.Join(t.TempDir(), "local")
+		localR, err := gitinterface.CloneAndFetchRepository(tmpDir, localTmpDir, refName, []string{rsl.Ref}, true)
+		require.NoError(t, err)
+		localRepo := &Repository{r: newStorer(localR)}
+
+		sharedRSLTip, err := localR.GetReference(rsl.Ref)
+		require.NoError(t, err)
+
+		// Record an entry and then move the local RSL back, so that the
+		// entry is no longer part of the RSL
+		_, err = localR.Commit(emptyTreeHash, anotherRefName, "Test commit", false)
+		require.NoError(t, err)
+		require.NoError(t, localRepo.RecordRSLEntryForReference(testCtx, anotherRefName, false, rslopts.WithRecordLocalOnly()))
+		droppedEntryID, err := localR.GetReference(rsl.Ref)
+		require.NoError(t, err)
+		require.NoError(t, localR.SetReference(rsl.Ref, sharedRSLTip))
+
+		_, err = localR.Commit(emptyTreeHash, anotherRefName, "Test commit", false)
+		require.NoError(t, err)
+		require.NoError(t, localRepo.RecordRSLEntryForReference(testCtx, anotherRefName, false, rslopts.WithRecordLocalOnly()))
+		skippedEntryID, err := localR.GetReference(rsl.Ref)
+		require.NoError(t, err)
+
+		// Older versions of gittuf allowed annotating an entry that is not in
+		// the RSL, so a local RSL can already contain a stale skip like this
+		latestEntry, err := rsl.GetLatestEntry(localRepo.r)
+		require.NoError(t, err)
+		annotationMessage := fmt.Sprintf("%s\n\n%s: %s\n%s: true\n%s: %d", rsl.AnnotationEntryHeader, rsl.EntryIDKey, droppedEntryID.String(), rsl.SkipKey, rsl.NumberKey, latestEntry.GetNumber()+1)
+		_, err = localR.Commit(emptyTreeHash, rsl.Ref, annotationMessage, false)
+		require.NoError(t, err)
+
+		// Followed by a valid skip of the entry that is in the RSL
+		require.NoError(t, localRepo.RecordRSLAnnotation(testCtx, []string{skippedEntryID.String()}, true, "skip bad entry", false, rslopts.WithAnnotateLocalOnly()))
+
+		// Remote moves ahead with an unrelated ref
+		_, err = remoteR.Commit(emptyTreeHash, refName, "Test commit", false)
+		require.NoError(t, err)
+		require.NoError(t, remoteRepo.RecordRSLEntryForReference(testCtx, refName, false, rslopts.WithRecordLocalOnly()))
+		remoteRSLTip, err := remoteR.GetReference(rsl.Ref)
+		require.NoError(t, err)
+
+		require.NoError(t, localRepo.ReconcileLocalRSLWithRemote(testCtx, remoteName, false))
+
+		// The valid skip still applies to the reapplied entry
+		latestAfter, annotationsAfter, err := rsl.GetLatestReferenceUpdaterEntry(localRepo.r, rsl.ForReference(anotherRefName))
+		require.NoError(t, err)
+		assert.NotEqual(t, skippedEntryID, latestAfter.GetID(), "test is invalid if entry's ID didn't change on reapply")
+		assert.True(t, latestAfter.(*rsl.ReferenceEntry).SkippedBy(annotationsAfter))
+
+		// Only the reference entry and the valid skip are reapplied on top
+		// of the remote RSL, and no annotation refers to the dropped entry
+		entry, err := rsl.GetLatestEntry(localRepo.r)
+		require.NoError(t, err)
+		reapplied := 0
+		for !entry.GetID().Equal(remoteRSLTip) {
+			reapplied++
+			if annotation, isAnnotation := entry.(*rsl.AnnotationEntry); isAnnotation {
+				assert.NotContains(t, annotation.RSLEntryIDs, droppedEntryID)
+			}
+			entry, err = rsl.GetParentForEntry(localRepo.r, entry)
+			require.NoError(t, err)
+		}
+		assert.Equal(t, 2, reapplied)
+	})
+
 	t.Run("remote and local have diverged, annotation separated from its target is preserved", func(t *testing.T) {
 		tmpDir := t.TempDir()
 		remoteR := gitinterface.CreateTestGitRepository(t, tmpDir, false)
