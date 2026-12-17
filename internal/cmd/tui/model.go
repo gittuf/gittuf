@@ -172,6 +172,43 @@ func newMenuList(title string, items []list.Item, delegate list.DefaultDelegate)
 	return l
 }
 
+// newSearchableList creates a list like newMenuList that can also be searched
+// with "/", for screens whose lists grow with the policy.
+func newSearchableList(title string, items []list.Item, delegate list.DefaultDelegate) list.Model {
+	l := newMenuList(title, items, delegate)
+	l.SetFilteringEnabled(true)
+	return l
+}
+
+// setListItems replaces the items of l. If a search is applied, it is run again
+// so the list doesn't keep showing items that were changed or removed.
+func setListItems(l *list.Model, items []list.Item) {
+	l.SetItems(items)
+	if l.FilterState() == list.FilterApplied {
+		l.SetFilterText(l.FilterValue())
+	}
+}
+
+// activeSearchList returns the searchable list shown on the current screen, or
+// nil when the screen has none or is showing a prompt over its list.
+func (m *model) activeSearchList() *list.Model {
+	switch m.screen {
+	case screenPolicyRules:
+		if !m.policyRulesScreen.confirmDelete {
+			return &m.policyRulesScreen.ruleList
+		}
+	case screenTrustGlobalRules:
+		if !m.trustGlobalRulesScreen.confirmDelete {
+			return &m.trustGlobalRulesScreen.globalRuleList
+		}
+	case screenPolicyPrincipals:
+		if !m.policyPrincipalsScreen.confirmDelete && !m.policyPrincipalsScreen.addChoice {
+			return &m.policyPrincipalsScreen.list
+		}
+	}
+	return nil
+}
+
 func policyMenuItems(readOnly bool) []list.Item {
 	if readOnly {
 		return []list.Item{
@@ -347,10 +384,10 @@ func initialModel(ctx context.Context, o *options) model {
 			trustScreenList: newMenuList("gittuf Trust Operations", trustMenuItems(o.readOnly), delegate),
 		},
 		policyRulesScreen: policyRulesScreen{
-			ruleList: newMenuList("Policy Rules", []list.Item{}, delegate),
+			ruleList: newSearchableList("Policy Rules", []list.Item{}, delegate),
 		},
 		trustGlobalRulesScreen: trustGlobalRulesScreen{
-			globalRuleList: newMenuList("Global Rules", []list.Item{}, delegate),
+			globalRuleList: newSearchableList("Global Rules", []list.Item{}, delegate),
 		},
 		trustKeysScreen: trustKeysThresholdsScreen{
 			operationList: newMenuList("Keys & Thresholds", trustKeysMenuItems(o.readOnly), delegate),
@@ -368,7 +405,7 @@ func initialModel(ctx context.Context, o *options) model {
 			operationList: newMenuList("Trust Repo/Network", trustRepoNetworkMenuItems(o.readOnly), delegate),
 		},
 		policyPrincipalsScreen: policyPrincipalsScreen{
-			list: newMenuList("Policy Principals", []list.Item{}, delegateMultiline),
+			list: newSearchableList("Policy Principals", []list.Item{}, delegateMultiline),
 		},
 		verifyScreen: verifyScreen{
 			choiceList: newMenuList("gittuf Verify Operations", []list.Item{
