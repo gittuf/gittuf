@@ -71,6 +71,14 @@ func TestClone(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	tagRefName := "refs/tags/v1"
+	if err := remoteRepo.r.SetReference(tagRefName, commitID); err != nil {
+		t.Fatal(err)
+	}
+	if err := remoteRepo.RecordRSLEntryForReference(testCtx, tagRefName, false, rslopts.WithRecordLocalOnly()); err != nil {
+		t.Fatal(err)
+	}
+
 	keysDir := t.TempDir()
 	rootPubKeyPath := filepath.Join(keysDir, "root.pub")
 	if err := os.WriteFile(rootPubKeyPath, rootPubKeyBytes, 0o600); err != nil {
@@ -253,6 +261,31 @@ func TestClone(t *testing.T) {
 		assert.True(t, os.IsNotExist(statErr))
 	})
 
+	t.Run("successful clone without specifying dir, with tag as initial branch, bare", func(t *testing.T) {
+		localTmpDir := t.TempDir()
+		t.Chdir(localTmpDir)
+
+		repo, err := Clone(testCtx, remoteTmpDir, "", "v1", []string{targetsPubKeyPath, rootPubKeyPath}, true)
+		assert.Nil(t, err)
+
+		head, err := repo.r.GetReference("HEAD")
+		if err != nil {
+			t.Fatal(err)
+		}
+		assert.Equal(t, commitID, head)
+
+		assertLocalAndRemoteRefsMatch(t, repo.r, remoteRepo.r, rsl.Ref)
+		assertLocalAndRemoteRefsMatch(t, repo.r, remoteRepo.r, policy.PolicyRef)
+	})
+
+	t.Run("unsuccessful clone without specifying dir, with tag as initial branch and expected root keys not equaling root keys, bare", func(t *testing.T) {
+		localTmpDir := t.TempDir()
+		t.Chdir(localTmpDir)
+
+		_, err := Clone(testCtx, remoteTmpDir, "", "v1", []string{rootPubKeyPath}, true)
+		assert.ErrorIs(t, err, ErrExpectedRootKeysDoNotMatch)
+	})
+
 	t.Run("successful clone without specifying dir, not bare", func(t *testing.T) {
 		localTmpDir := t.TempDir()
 		t.Chdir(localTmpDir)
@@ -395,6 +428,31 @@ func TestClone(t *testing.T) {
 		}
 		_, statErr := os.Stat(cloneDir)
 		assert.True(t, os.IsNotExist(statErr))
+	})
+
+	t.Run("successful clone without specifying dir, with tag as initial branch, not bare", func(t *testing.T) {
+		localTmpDir := t.TempDir()
+		t.Chdir(localTmpDir)
+
+		repo, err := Clone(testCtx, remoteTmpDir, "", "v1", []string{targetsPubKeyPath, rootPubKeyPath}, false)
+		assert.Nil(t, err)
+
+		head, err := repo.r.GetReference("HEAD")
+		if err != nil {
+			t.Fatal(err)
+		}
+		assert.Equal(t, commitID, head)
+
+		assertLocalAndRemoteRefsMatch(t, repo.r, remoteRepo.r, rsl.Ref)
+		assertLocalAndRemoteRefsMatch(t, repo.r, remoteRepo.r, policy.PolicyRef)
+	})
+
+	t.Run("unsuccessful clone without specifying dir, with tag as initial branch and expected root keys not equaling root keys, not bare", func(t *testing.T) {
+		localTmpDir := t.TempDir()
+		t.Chdir(localTmpDir)
+
+		_, err := Clone(testCtx, remoteTmpDir, "", "v1", []string{rootPubKeyPath}, false)
+		assert.ErrorIs(t, err, ErrExpectedRootKeysDoNotMatch)
 	})
 }
 
