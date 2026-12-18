@@ -4,8 +4,12 @@
 package gogitstore_test
 
 import (
+	"bytes"
+	"compress/zlib"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -397,6 +401,58 @@ func TestGetTagTarget(t *testing.T) {
 				_, gotErr := fast.GetTagTarget(malformedID)
 				assert.ErrorContains(t, wantErr, "unable to resolve tag's target ID")
 				assert.ErrorContains(t, gotErr, "unable to resolve tag's target ID")
+			})
+
+			t.Run("tag cycle", func(t *testing.T) {
+				t.Parallel()
+
+				// A tag cannot hold its own hash, so a cycle exists only when tags
+				// are stored under IDs that do not match their contents. Write
+				// such loose objects directly. Git rejects them with a hash
+				// mismatch; the go-git store must not peel them forever.
+				hexLen := len(binary.ZeroHash().String())
+				tagA, err := githash.NewHash(strings.Repeat("a", hexLen))
+				require.NoError(t, err)
+				tagB, err := githash.NewHash(strings.Repeat("b", hexLen))
+				require.NoError(t, err)
+
+				writeTagAt := func(repo *gitinterface.Repository, id, target githash.Hash) {
+					body := fmt.Sprintf("object %s\ntype tag\ntag cycle\ntagger Jane Doe <jane.doe@example.com> 0 +0000\n\ncycle\n", target)
+					var buf bytes.Buffer
+					zw := zlib.NewWriter(&buf)
+					_, err := fmt.Fprintf(zw, "tag %d\x00%s", len(body), body)
+					require.NoError(t, err)
+					require.NoError(t, zw.Close())
+
+					dir := filepath.Join(repo.GetGitDir(), "objects", id.String()[:2])
+					require.NoError(t, os.MkdirAll(dir, 0o755))
+					require.NoError(t, os.WriteFile(filepath.Join(dir, id.String()[2:]), buf.Bytes(), 0o644))
+				}
+
+				// Each case lists tags as {id, target} pairs.
+				tests := map[string][][2]githash.Hash{
+					"self-referential tag": {{tagA, tagA}},
+					"two-tag cycle":        {{tagA, tagB}, {tagB, tagA}},
+				}
+
+				for name, links := range tests {
+					t.Run(name, func(t *testing.T) {
+						t.Parallel()
+
+						binary, fast := newBackends(t, objectFormat)
+						for _, link := range links {
+							writeTagAt(binary, link[0], link[1])
+						}
+
+						for _, link := range links {
+							tagID := link[0]
+							_, wantErr := binary.GetTagTarget(tagID)
+							_, gotErr := fast.GetTagTarget(tagID)
+							assert.ErrorContains(t, wantErr, "unable to resolve tag's target ID")
+							assert.ErrorContains(t, gotErr, "unable to resolve tag's target ID")
+						}
+					})
+				}
 			})
 		})
 	}
