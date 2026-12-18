@@ -304,3 +304,28 @@ func TestLoadRepositoryConcurrent(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestExecutorIgnoresGraftFile(t *testing.T) {
+	// execute() sets GIT_GRAFT_FILE=/dev/null so commit parents reflect the
+	// true objects. A graft file in the repository must not change them.
+	tmpDir := t.TempDir()
+	repo := CreateTestGitRepository(t, tmpDir, false)
+
+	refName := "refs/heads/main"
+	treeID, err := NewTreeBuilder(repo).WriteTreeFromEntries(nil)
+	require.NoError(t, err)
+
+	commitAID, err := repo.Commit(treeID, refName, "Commit A\n", false)
+	require.NoError(t, err)
+	commitBID, err := repo.Commit(treeID, refName, "Commit B\n", false)
+	require.NoError(t, err)
+
+	// A graft line with only B's ID tells Git that B has no parents.
+	infoDir := filepath.Join(repo.GetGitDir(), "info")
+	require.NoError(t, os.MkdirAll(infoDir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(infoDir, "grafts"), []byte(commitBID.String()+"\n"), 0o600))
+
+	commitInfo, err := repo.GetCommitInfo(commitBID)
+	require.NoError(t, err)
+	assert.Equal(t, []Hash{commitAID}, commitInfo.ParentIDs)
+}
