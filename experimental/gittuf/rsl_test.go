@@ -463,8 +463,7 @@ func TestReconcileLocalRSLWithRemote(t *testing.T) {
 		// Clone remote repository without fetching the RSL, as in a fresh
 		// `git clone`
 		// TODO: this should be handled by the Repository package
-		localTmpDir := filepath.Join(os.TempDir(), fmt.Sprintf("local-%s", t.Name()))
-		defer os.RemoveAll(localTmpDir) //nolint:errcheck
+		localTmpDir := t.TempDir()
 		localR, err := gitinterface.CloneAndFetchRepository(tmpDir, localTmpDir, refName, nil, true)
 		if err != nil {
 			t.Fatal(err)
