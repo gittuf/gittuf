@@ -109,14 +109,14 @@ func (r *Repository) AddDelegation(ctx context.Context, signer sslibdsse.SignerV
 		return err
 	}
 
-	slog.Debug("Checking if rule with same name exists...")
-	if state.HasRuleName(ruleName) {
-		return tuf.ErrDuplicatedRuleName
-	}
-
 	slog.Debug("Loading current rule file...")
 	if !state.HasTargetsRole(targetsRoleName) {
 		return policy.ErrMetadataNotFound
+	}
+
+	slog.Debug("Checking if rule with same name exists...")
+	if state.HasRuleName(ruleName) {
+		return tuf.ErrDuplicatedRuleName
 	}
 
 	// TODO: verify if role can be signed using the presented key. This requires
