@@ -315,6 +315,176 @@ func TestAddAndRemoveReferenceAuthorization(t *testing.T) {
 	})
 }
 
+func TestRemoveReferenceAuthorizationFailures(t *testing.T) {
+	// setup creates a repository with main and feature branches and a
+	// reference authorization for merging feature into main signed by the root
+	// key. It returns the repository along with the fromID and toID of the
+	// reference authorization.
+	setup := func(t *testing.T) (*Repository, string, string) {
+		t.Helper()
+
+		testDir := t.TempDir()
+		r := gitinterface.CreateTestGitRepository(t, testDir, false)
+
+		// We need to change the directory for this test because we `checkout`
+		// for older Git versions, modifying the worktree. This chdir ensures
+		// that the temporary directory is used as the worktree.
+		t.Chdir(testDir)
+
+		repo := &Repository{r: newStorer(r)}
+
+		absTargetRef := "refs/heads/main"
+		absFeatureRef := "refs/heads/feature"
+
+		treeBuilder := gitinterface.NewTreeBuilder(repo.r.Repository)
+		emptyTreeID, err := treeBuilder.WriteTreeFromEntries(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		initialCommitID, err := repo.r.Commit(emptyTreeID, absTargetRef, "Initial commit\n", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.r.SetReference(absFeatureRef, initialCommitID); err != nil {
+			t.Fatal(err)
+		}
+
+		fromCommitID := common.AddNTestCommitsToSpecifiedRef(t, r, absTargetRef, 1, gpgKeyBytes)[0]
+		if err := repo.RecordRSLEntryForReference(testCtx, absTargetRef, false, rslopts.WithRecordLocalOnly()); err != nil {
+			t.Fatal(err)
+		}
+
+		featureCommitID := common.AddNTestCommitsToSpecifiedRef(t, r, absFeatureRef, 1, gpgKeyBytes)[0]
+		if err := repo.RecordRSLEntryForReference(testCtx, absFeatureRef, false, rslopts.WithRecordLocalOnly()); err != nil {
+			t.Fatal(err)
+		}
+
+		targetTreeID, err := r.GetMergeTree(fromCommitID, featureCommitID)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		signer := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
+		if err := repo.AddReferenceAuthorization(testCtx, signer, absTargetRef, absFeatureRef, false, attestopts.WithRSLEntry()); err != nil {
+			t.Fatal(err)
+		}
+
+		return repo, fromCommitID.String(), targetTreeID.String()
+	}
+
+	// getTips returns the current tips of the attestations reference and the
+	// RSL.
+	getTips := func(t *testing.T, repo *Repository) (gitinterface.Hash, gitinterface.Hash) {
+		t.Helper()
+
+		attestationsTip, err := repo.r.GetReference(attestations.Ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rslTip, err := repo.r.GetReference(rsl.Ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return attestationsTip, rslTip
+	}
+
+	// assertAuthorizationSignedBy checks that the reference authorization still
+	// exists with a single signature from keyID.
+	assertAuthorizationSignedBy := func(t *testing.T, repo *Repository, fromID, toID, keyID string) {
+		t.Helper()
+
+		allAttestations, err := attestations.LoadCurrentAttestations(repo.r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		env, err := allAttestations.GetReferenceAuthorizationFor(repo.r, "refs/heads/main", fromID, toID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if assert.Len(t, env.Signatures, 1) {
+			assert.Equal(t, keyID, env.Signatures[0].KeyID)
+		}
+	}
+
+	t.Run("authorization does not exist", func(t *testing.T) {
+		repo, fromID, toID := setup(t)
+
+		signer := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
+		keyID, err := signer.KeyID()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		attestationsTipBefore, rslTipBefore := getTips(t, repo)
+
+		// Revoke with a toID that no authorization exists for
+		err = repo.RemoveReferenceAuthorization(testCtx, signer, "refs/heads/main", fromID, gitinterface.ZeroHash.String(), false, attestopts.WithRSLEntry())
+		assert.ErrorIs(t, err, authorizations.ErrAuthorizationNotFound)
+
+		// Revoke with a target ref that no authorization exists for
+		err = repo.RemoveReferenceAuthorization(testCtx, signer, "refs/heads/feature", fromID, toID, false, attestopts.WithRSLEntry())
+		assert.ErrorIs(t, err, authorizations.ErrAuthorizationNotFound)
+
+		attestationsTipAfter, rslTipAfter := getTips(t, repo)
+		assert.Equal(t, attestationsTipBefore, attestationsTipAfter, "attestations reference must not move")
+		assert.Equal(t, rslTipBefore, rslTipAfter, "RSL must not move")
+
+		// The existing authorization is untouched
+		assertAuthorizationSignedBy(t, repo, fromID, toID, keyID)
+	})
+
+	t.Run("authorization already revoked", func(t *testing.T) {
+		repo, fromID, toID := setup(t)
+
+		signer := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
+
+		err := repo.RemoveReferenceAuthorization(testCtx, signer, "refs/heads/main", fromID, toID, false, attestopts.WithRSLEntry())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		attestationsTipBefore, rslTipBefore := getTips(t, repo)
+
+		// Revoking a second time must fail as there's nothing left to revoke
+		err = repo.RemoveReferenceAuthorization(testCtx, signer, "refs/heads/main", fromID, toID, false, attestopts.WithRSLEntry())
+		assert.ErrorIs(t, err, authorizations.ErrAuthorizationNotFound)
+
+		attestationsTipAfter, rslTipAfter := getTips(t, repo)
+		assert.Equal(t, attestationsTipBefore, attestationsTipAfter, "attestations reference must not move")
+		assert.Equal(t, rslTipBefore, rslTipAfter, "RSL must not move")
+	})
+
+	t.Run("key did not sign authorization", func(t *testing.T) {
+		repo, fromID, toID := setup(t)
+
+		signer := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
+		signerKeyID, err := signer.KeyID()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		nonSigner := setupSSHKeysForSigning(t, targetsKeyBytes, targetsPubKeyBytes)
+		nonSignerKeyID, err := nonSigner.KeyID()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		attestationsTipBefore, rslTipBefore := getTips(t, repo)
+
+		err = repo.RemoveReferenceAuthorization(testCtx, nonSigner, "refs/heads/main", fromID, toID, false, attestopts.WithRSLEntry())
+		assert.ErrorIs(t, err, ErrNoSignatureFromKey)
+		assert.ErrorContains(t, err, nonSignerKeyID)
+
+		attestationsTipAfter, rslTipAfter := getTips(t, repo)
+		assert.Equal(t, attestationsTipBefore, attestationsTipAfter, "attestations reference must not move")
+		assert.Equal(t, rslTipBefore, rslTipAfter, "RSL must not move")
+
+		// The authorization still carries the original signature
+		assertAuthorizationSignedBy(t, repo, fromID, toID, signerKeyID)
+	})
+}
+
 func TestAddGitHubPullRequestAttestationForCommit(t *testing.T) {
 	t.Run("miscellaneous error checking", func(t *testing.T) {
 		tempDir := t.TempDir()
