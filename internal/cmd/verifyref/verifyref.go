@@ -54,14 +54,20 @@ func (o *options) Run(cmd *cobra.Command, args []string) error {
 			return dev.ErrNotInDevMode
 		}
 
-		return repo.VerifyRefFromEntry(cmd.Context(), args[0], o.fromEntry, verifyopts.WithOverrideRefName(o.remoteRefName))
+		if _, err := repo.VerifyRefFromEntry(cmd.Context(), args[0], o.fromEntry, verifyopts.WithOverrideRefName(o.remoteRefName)); err != nil {
+			return err
+		}
+		return nil
 	}
 
 	opts := []verifyopts.Option{verifyopts.WithOverrideRefName(o.remoteRefName)}
 	if o.latestOnly {
 		opts = append(opts, verifyopts.WithLatestOnly())
 	}
-	return repo.VerifyRef(cmd.Context(), args[0], opts...)
+	if _, err := repo.VerifyRef(cmd.Context(), args[0], opts...); err != nil {
+		return err
+	}
+	return nil
 }
 
 func New() *cobra.Command {

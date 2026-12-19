@@ -25,10 +25,10 @@ import (
 // another is to create a new RSL entry for the current state.
 var ErrRefStateDoesNotMatchRSL = errors.New("current state of Git reference does not match latest RSL entry")
 
-func (r *Repository) VerifyRef(ctx context.Context, refName string, opts ...verifyopts.Option) error {
+func (r *Repository) VerifyRef(ctx context.Context, refName string, opts ...verifyopts.Option) (*policy.VerificationReport, error) {
 	var (
-		expectedTip githash.Hash
-		err         error
+		verificationReport *policy.VerificationReport
+		err                error
 	)
 
 	options := &verifyopts.Options{}
@@ -39,7 +39,7 @@ func (r *Repository) VerifyRef(ctx context.Context, refName string, opts ...veri
 	slog.Debug("Identifying absolute reference path...")
 	refName, err = r.r.AbsoluteReference(refName)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	// Track localRefName to check the expected tip as we may override refName
@@ -52,7 +52,7 @@ func (r *Repository) VerifyRef(ctx context.Context, refName string, opts ...veri
 		slog.Debug("Name of reference overridden to match remote reference name, identifying absolute reference path...")
 		refNameOverride, err := r.r.AbsoluteReference(options.RefNameOverride)
 		if err != nil {
-			return err
+			return nil, err
 		}
 
 		refName = refNameOverride
@@ -63,27 +63,27 @@ func (r *Repository) VerifyRef(ctx context.Context, refName string, opts ...veri
 	verifier := policy.NewPolicyVerifier(r.r)
 
 	if options.LatestOnly {
-		expectedTip, err = verifier.VerifyRef(ctx, refName)
+		verificationReport, err = verifier.VerifyRef(ctx, refName)
 	} else {
-		expectedTip, err = verifier.VerifyRefFull(ctx, refName)
+		verificationReport, err = verifier.VerifyRefFull(ctx, refName)
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	// To verify the tip, we _must_ use the localRefName
 	slog.Debug("Verifying if tip of reference matches expected value from RSL...")
-	if err := r.verifyRefTip(localRefName, expectedTip); err != nil {
-		return err
+	if err := r.verifyRefTip(localRefName, verificationReport.ExpectedTip); err != nil {
+		return nil, err
 	}
 
 	slog.Info("Verification successful!")
-	return nil
+	return verificationReport, nil
 }
 
-func (r *Repository) VerifyRefFromEntry(ctx context.Context, refName, entryID string, opts ...verifyopts.Option) error {
+func (r *Repository) VerifyRefFromEntry(ctx context.Context, refName, entryID string, opts ...verifyopts.Option) (*policy.VerificationReport, error) {
 	if !dev.InDevMode() {
-		return dev.ErrNotInDevMode
+		return nil, dev.ErrNotInDevMode
 	}
 
 	options := &verifyopts.Options{}
@@ -96,12 +96,12 @@ func (r *Repository) VerifyRefFromEntry(ctx context.Context, refName, entryID st
 	slog.Debug("Identifying absolute reference path...")
 	refName, err = r.r.AbsoluteReference(refName)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	entryIDHash, err := gitinterface.NewHash(entryID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	// Track localRefName to check the expected tip as we may override refName
@@ -114,7 +114,7 @@ func (r *Repository) VerifyRefFromEntry(ctx context.Context, refName, entryID st
 		slog.Debug("Name of reference overridden to match remote reference name, identifying absolute reference path...")
 		refNameOverride, err := r.r.AbsoluteReference(options.RefNameOverride)
 		if err != nil {
-			return err
+			return nil, err
 		}
 
 		refName = refNameOverride
@@ -122,19 +122,19 @@ func (r *Repository) VerifyRefFromEntry(ctx context.Context, refName, entryID st
 
 	slog.Debug("Verifying gittuf policies from RSL entry", "refName", refName, "entryID", entryID)
 	verifier := policy.NewPolicyVerifier(r.r)
-	expectedTip, err := verifier.VerifyRefFromEntry(ctx, refName, entryIDHash)
+	report, err := verifier.VerifyRefFromEntry(ctx, refName, entryIDHash)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	// To verify the tip, we _must_ use the localRefName
 	slog.Debug("Verifying if tip of reference matches expected value from RSL...")
-	if err := r.verifyRefTip(localRefName, expectedTip); err != nil {
-		return err
+	if err := r.verifyRefTip(localRefName, report.ExpectedTip); err != nil {
+		return nil, err
 	}
 
 	slog.Info("Verification successful!")
-	return nil
+	return report, nil
 }
 
 // VerifyMergeable checks if the targetRef can be updated to reflect the changes
