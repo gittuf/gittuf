@@ -327,6 +327,11 @@ func TestTagUsingSpecificKeySignatureHeader(t *testing.T) {
 			require.NoError(t, err)
 
 			assert.Nil(t, verifyObjectSignature(t, repo, tagID, sshKey))
+
+			t.Run("invalid UTF-8 message", func(t *testing.T) {
+				_, err := repo.TagUsingSpecificKey(commitID, "v2", "caf\xe9\n", artifacts.SSHED25519Private)
+				assert.ErrorIs(t, err, gitstore.ErrInvalidCommitEncoding)
+			})
 		})
 	}
 }

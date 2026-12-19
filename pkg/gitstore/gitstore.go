@@ -20,6 +20,10 @@ import (
 // gitinterface.ErrReferenceNotFound is an alias of this sentinel.
 var ErrReferenceNotFound = errors.New("requested Git reference not found")
 
+// ErrInvalidCommitEncoding is returned when a commit or tag declares an
+// encoding other than UTF-8, or when its message is not valid UTF-8.
+var ErrInvalidCommitEncoding = errors.New("commit or tag has an unsupported encoding or is not valid UTF-8")
+
 // Storer is the union of Git storage operations gittuf's consumers need.
 type Storer interface {
 	// GetReference returns the tip of the specified reference, or an error
