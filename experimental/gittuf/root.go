@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/gittuf/gittuf/experimental/gittuf/options/root"
@@ -144,6 +145,11 @@ func (r *Repository) SetRepositoryLocation(ctx context.Context, signer sslibdsse
 	rootMetadata, err := r.loadRootMetadata(state, rootKeyID)
 	if err != nil {
 		return err
+	}
+
+	if rootMetadata.GetRepositoryLocation() == location {
+		slog.Info("Repository location is already set to the requested value, exiting...")
+		return nil
 	}
 
 	rootMetadata.SetRepositoryLocation(location)
@@ -547,6 +553,16 @@ func (r *Repository) UpdateRootThreshold(ctx context.Context, signer sslibdsse.S
 		return err
 	}
 
+	currentThreshold, err := rootMetadata.GetRootThreshold()
+	if err != nil {
+		return err
+	}
+
+	if currentThreshold == threshold {
+		slog.Info("Root threshold is already set to the requested value, exiting...")
+		return nil
+	}
+
 	slog.Debug("Updating root threshold...")
 	if err := rootMetadata.UpdateRootThreshold(threshold); err != nil {
 		return err
@@ -586,6 +602,16 @@ func (r *Repository) UpdateTopLevelTargetsThreshold(ctx context.Context, signer 
 	rootMetadata, err := r.loadRootMetadata(state, rootKeyID)
 	if err != nil {
 		return err
+	}
+
+	currentThreshold, err := rootMetadata.GetPrimaryRuleFileThreshold()
+	if err != nil {
+		return err
+	}
+
+	if currentThreshold == threshold {
+		slog.Info("Policy threshold is already set to the requested value, exiting...")
+		return nil
 	}
 
 	slog.Debug("Updating policy threshold...")
@@ -713,6 +739,19 @@ func (r *Repository) UpdateGlobalRuleThreshold(ctx context.Context, signer sslib
 		return err
 	}
 
+	for _, rule := range rootMetadata.GetGlobalRules() {
+		if rule.GetName() != name {
+			continue
+		}
+
+		existing, ok := rule.(tuf.GlobalRuleThreshold)
+		if ok && slices.Equal(existing.GetProtectedNamespaces(), patterns) && existing.GetThreshold() == threshold {
+			slog.Info("Global rule is already set to the requested values, exiting...")
+			return nil
+		}
+		break
+	}
+
 	slog.Debug("Updating threshold global rule...")
 	if err := rootMetadata.UpdateGlobalRule(tufv01.NewGlobalRuleThreshold(name, patterns, threshold)); err != nil {
 		return err
@@ -751,6 +790,20 @@ func (r *Repository) UpdateGlobalRuleBlockForcePushes(ctx context.Context, signe
 	rootMetadata, err := r.loadRootMetadata(state, rootKeyID)
 	if err != nil {
 		return err
+	}
+
+	for _, rule := range rootMetadata.GetGlobalRules() {
+		if rule.GetName() != name {
+			continue
+		}
+
+		_, isThreshold := rule.(tuf.GlobalRuleThreshold)
+		existing, ok := rule.(tuf.GlobalRuleBlockForcePushes)
+		if ok && !isThreshold && slices.Equal(existing.GetProtectedNamespaces(), patterns) {
+			slog.Info("Global rule is already set to the requested values, exiting...")
+			return nil
+		}
+		break
 	}
 
 	globalRule, err := tufv01.NewGlobalRuleBlockForcePushes(name, patterns)
@@ -890,6 +943,22 @@ func (r *Repository) UpdatePropagationDirective(ctx context.Context, signer ssli
 	rootMetadata, err := r.loadRootMetadata(state, rootKeyID)
 	if err != nil {
 		return err
+	}
+
+	for _, existing := range rootMetadata.GetPropagationDirectives() {
+		if existing.GetName() != directiveName {
+			continue
+		}
+
+		if existing.GetUpstreamRepository() == upstreamRepository &&
+			existing.GetUpstreamReference() == upstreamReference &&
+			existing.GetUpstreamPath() == upstreamPath &&
+			existing.GetDownstreamReference() == downstreamReference &&
+			existing.GetDownstreamPath() == downstreamPath {
+			slog.Info("Propagation directive is already set to the requested values, exiting...")
+			return nil
+		}
+		break
 	}
 
 	slog.Debug("Updating propagation directive...")
