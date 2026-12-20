@@ -5,6 +5,7 @@ package policy
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -742,7 +743,32 @@ func (s *State) Verify(ctx context.Context) error {
 				return fmt.Errorf("%w, unable to verify root of trust for controller '%s': %w", ErrControllerMetadataNotVerified, controllerName, err)
 			}
 
-			// TODO: verify git tree ID in upstream matches propagated
+			// Get the controller's metadata tree at the propagated upstream entry
+			upstreamCommitInfo, err := controllerRepository.GetCommitInfo(upstreamEntry.(rsl.ReferenceUpdaterEntry).GetTargetID())
+			if err != nil {
+				return err
+			}
+			upstreamMetadataTreeID, err := controllerRepository.GetPathIDInTree(upstreamCommitInfo.TreeID, metadataTreeEntryName)
+			if err != nil {
+				return err
+			}
+
+			// Get the propagated controller metadata tree in this repository
+			policyCommitInfo, err := s.repository.GetCommitInfo(s.loadedEntry.GetTargetID())
+			if err != nil {
+				return err
+			}
+			encodedLocation := base64.URLEncoding.EncodeToString([]byte(controllerRepositoryDetail.GetLocation()))
+			controllerPath := fmt.Sprintf("%s/%s-%s", tuf.GittufControllerPrefix, controllerName, encodedLocation)
+			propagatedTreeID, err := s.repository.GetPathIDInTree(policyCommitInfo.TreeID, controllerPath)
+			if err != nil {
+				return err
+			}
+
+			// Verify the propagated metadata matches the controller's metadata
+			if !propagatedTreeID.Equal(upstreamMetadataTreeID) {
+				return fmt.Errorf("%w, propagated metadata for controller '%s' does not match upstream entry '%s'", ErrControllerMetadataNotVerified, controllerName, upstreamEntryID.String())
+			}
 		}
 	}
 
