@@ -3046,6 +3046,83 @@ func TestVerifyRelativeForRef(t *testing.T) {
 		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, fixEntry, tagRefName)
 		assert.NoError(t, err)
 	})
+
+	t.Run("with recovery for tag using distinct tag object", func(t *testing.T) {
+		t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+		t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
+
+		repo, _ := createTestRepository(t, createTestStateWithTagPolicy)
+		refName := "refs/heads/main"
+		commitIDs := common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 2, gpgKeyBytes)
+
+		tagRefName := gitinterface.TagReferenceName("v1")
+		validTagID := common.CreateTestSignedTag(t, repo, "v1", commitIDs[0], gpgKeyBytes)
+		firstEntry := rsl.NewReferenceEntry(tagRefName, validTagID)
+		firstEntryID := common.CreateTestRSLReferenceEntryCommit(t, repo, firstEntry, gpgKeyBytes)
+		firstEntry.ID = firstEntryID
+
+		// Unauthorized tag update
+		invalidTagID := common.CreateTestSignedTag(t, repo, "v1-bad", commitIDs[1], gpgUnauthorizedKeyBytes)
+		invalidEntry := rsl.NewReferenceEntry(tagRefName, invalidTagID)
+		invalidEntryID := common.CreateTestRSLReferenceEntryCommit(t, repo, invalidEntry, gpgUnauthorizedKeyBytes)
+		invalidEntry.ID = invalidEntryID
+
+		verifier := NewPolicyVerifier(repo)
+		err := verifier.VerifyRelativeForRef(testCtx, firstEntry, invalidEntry, tagRefName)
+		assert.ErrorIs(t, err, ErrVerificationFailed)
+
+		// Skip invalid entry and restore tag using a distinct signed tag object pointing to commitIDs[0]
+		annotation := rsl.NewAnnotationEntry([]githash.Hash{invalidEntryID}, true, "invalid tag entry")
+		common.CreateTestRSLAnnotationEntryCommit(t, repo, annotation, gpgKeyBytes)
+
+		fixTagID := common.CreateTestSignedTag(t, repo, "v1-fix", commitIDs[0], gpgKeyBytes)
+		require.NotEqual(t, validTagID, fixTagID)
+		fixEntry := rsl.NewReferenceEntry(tagRefName, fixTagID)
+		fixEntryID := common.CreateTestRSLReferenceEntryCommit(t, repo, fixEntry, gpgKeyBytes)
+		fixEntry.ID = fixEntryID
+
+		verifier = NewPolicyVerifier(repo)
+		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, fixEntry, tagRefName)
+		assert.NoError(t, err)
+	})
+
+	t.Run("with recovery for lightweight tag rejecting different commit with same tree", func(t *testing.T) {
+		repo, _ := createTestRepository(t, createTestStateWithTagPolicy)
+		refName := "refs/heads/main"
+		commitIDs := common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 2, gpgKeyBytes)
+
+		firstCommitInfo, err := repo.GetCommitInfo(commitIDs[0])
+		require.NoError(t, err)
+		sameTreeCommitID, err := repo.CommitUsingSpecificKey(firstCommitInfo.TreeID, refName, "Same tree commit\n", gpgKeyBytes)
+		require.NoError(t, err)
+		require.NotEqual(t, commitIDs[0], sameTreeCommitID)
+
+		tagRefName := gitinterface.TagReferenceName("v1-light")
+		firstEntry := rsl.NewReferenceEntry(tagRefName, commitIDs[0])
+		firstEntryID := common.CreateTestRSLReferenceEntryCommit(t, repo, firstEntry, gpgKeyBytes)
+		firstEntry.ID = firstEntryID
+
+		// Unauthorized lightweight tag update
+		invalidEntry := rsl.NewReferenceEntry(tagRefName, commitIDs[1])
+		invalidEntryID := common.CreateTestRSLReferenceEntryCommit(t, repo, invalidEntry, gpgUnauthorizedKeyBytes)
+		invalidEntry.ID = invalidEntryID
+
+		verifier := NewPolicyVerifier(repo)
+		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, invalidEntry, tagRefName)
+		assert.ErrorIs(t, err, ErrVerificationFailed)
+
+		// Skip invalid entry and point lightweight tag to a different commit with the same tree
+		annotation := rsl.NewAnnotationEntry([]githash.Hash{invalidEntryID}, true, "invalid lightweight tag entry")
+		common.CreateTestRSLAnnotationEntryCommit(t, repo, annotation, gpgKeyBytes)
+
+		fixEntry := rsl.NewReferenceEntry(tagRefName, sameTreeCommitID)
+		fixEntryID := common.CreateTestRSLReferenceEntryCommit(t, repo, fixEntry, gpgKeyBytes)
+		fixEntry.ID = fixEntryID
+
+		verifier = NewPolicyVerifier(repo)
+		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, fixEntry, tagRefName)
+		assert.ErrorIs(t, err, ErrVerificationFailed)
+	})
 }
 
 func TestVerifyEntry(t *testing.T) {
