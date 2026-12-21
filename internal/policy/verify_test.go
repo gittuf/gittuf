@@ -47,9 +47,9 @@ func TestVerifyRef(t *testing.T) {
 
 	verifier := NewPolicyVerifier(repo)
 
-	currentTip, err := verifier.VerifyRef(testCtx, refName)
+	report, err := verifier.VerifyRef(testCtx, refName)
 	assert.NoError(t, err)
-	assert.Equal(t, commitIDs[0], currentTip)
+	assert.Equal(t, commitIDs[0], report.ExpectedTip)
 }
 
 func TestVerifyRefFull(t *testing.T) {
@@ -66,9 +66,9 @@ func TestVerifyRefFull(t *testing.T) {
 
 	verifier := NewPolicyVerifier(repo)
 
-	currentTip, err := verifier.VerifyRefFull(testCtx, refName)
+	report, err := verifier.VerifyRefFull(testCtx, refName)
 	assert.NoError(t, err)
-	assert.Equal(t, commitIDs[0], currentTip)
+	assert.Equal(t, commitIDs[0], report.ExpectedTip)
 }
 
 func TestVerifyRefFromEntry(t *testing.T) {
@@ -103,9 +103,9 @@ func TestVerifyRefFromEntry(t *testing.T) {
 		verifier = NewPolicyVerifier(repo)
 
 		// Verification passes because it's from a non-violating state only
-		currentTip, err := verifier.VerifyRefFromEntry(testCtx, refName, entryID)
+		report, err := verifier.VerifyRefFromEntry(testCtx, refName, entryID)
 		assert.NoError(t, err)
-		assert.Equal(t, commitIDs[1], currentTip)
+		assert.Equal(t, commitIDs[1], report.ExpectedTip)
 	})
 
 	t.Run("non-reference starting entry", func(t *testing.T) {
@@ -122,8 +122,9 @@ func TestVerifyRefFromEntry(t *testing.T) {
 		annotation := rsl.NewAnnotationEntry([]githash.Hash{entryID}, false, "test annotation")
 		annotationID := common.CreateTestRSLAnnotationEntryCommit(t, repo, annotation, gpgKeyBytes)
 
-		_, err := verifier.VerifyRefFromEntry(testCtx, refName, annotationID)
+		report, err := verifier.VerifyRefFromEntry(testCtx, refName, annotationID)
 		assert.ErrorContains(t, err, "starting entry is not an RSL reference entry")
+		assert.Nil(t, report)
 	})
 }
 
@@ -143,11 +144,14 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 		entry.ID = entryID
 
 		verifier := NewPolicyVerifier(repo)
-		err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 
-		err = verifier.VerifyRelativeForRef(testCtx, entry, firstEntry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, entry, firstEntry, refName)
 		assert.ErrorIs(t, err, rsl.ErrRSLEntryNotFound)
+		assert.Nil(t, report)
 	})
 
 	t.Run("no recovery, first entry is the very first entry", func(t *testing.T) {
@@ -165,11 +169,14 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 		entry.ID = entryID
 
 		verifier := NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 
-		err = verifier.VerifyRelativeForRef(testCtx, entry, firstEntry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, entry, firstEntry, refName)
 		assert.ErrorIs(t, err, rsl.ErrRSLEntryNotFound)
+		assert.Nil(t, report)
 	})
 
 	t.Run("no recovery, first entry is the very first entry but policy is not applied", func(t *testing.T) {
@@ -200,8 +207,9 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 		entry.ID = entryID
 
 		verifier := NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrPolicyNotFound)
+		assert.Nil(t, report)
 	})
 
 	t.Run("with recovery, commit-same, recovered by authorized user", func(t *testing.T) {
@@ -219,8 +227,10 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 		entry.ID = entryID
 
 		verifier := NewPolicyVerifier(repo)
-		err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 
 		validCommitID := commitIDs[0] // track this for later
 		commitIDs = common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 5, gpgUnauthorizedKeyBytes)
@@ -230,8 +240,9 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 
 		// It's in an invalid state right now, error out
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 
 		// Fix using the known-good commit
 		if err := repo.SetReference(refName, validCommitID); err != nil {
@@ -248,8 +259,10 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 
 		// No error anymore
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 	})
 
 	t.Run("with recovery, commit-same, recovered by unauthorized user", func(t *testing.T) {
@@ -267,8 +280,10 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 		entry.ID = entryID
 
 		verifier := NewPolicyVerifier(repo)
-		err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 
 		validCommitID := commitIDs[0] // track this for later
 		commitIDs = common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 5, gpgUnauthorizedKeyBytes)
@@ -278,8 +293,9 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 
 		// It's in an invalid state right now, error out
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 
 		// Fix using the known-good commit
 		if err := repo.SetReference(refName, validCommitID); err != nil {
@@ -296,8 +312,10 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 
 		// No error anymore
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 	})
 
 	t.Run("with recovery, tree-same, recovered by authorized user", func(t *testing.T) {
@@ -315,8 +333,10 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 		entry.ID = entryID
 
 		verifier := NewPolicyVerifier(repo)
-		err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 
 		validCommitID := commitIDs[0] // track this for later
 		commitIDs = common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 5, gpgUnauthorizedKeyBytes)
@@ -326,8 +346,9 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 
 		// It's in an invalid state right now, error out
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 
 		// Fix using the known-good commit's tree
 		validCommitInfo, err := repo.GetCommitInfo(validCommitID)
@@ -352,8 +373,10 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 
 		// No error anymore
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 	})
 
 	t.Run("with recovery, tree-same, recovered by unauthorized user", func(t *testing.T) {
@@ -371,8 +394,10 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 		entry.ID = entryID
 
 		verifier := NewPolicyVerifier(repo)
-		err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 
 		validCommitID := commitIDs[0] // track this for later
 		commitIDs = common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 5, gpgUnauthorizedKeyBytes)
@@ -382,8 +407,9 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 
 		// It's in an invalid state right now, error out
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 
 		// Fix using the known-good commit's tree
 		validCommitInfo, err := repo.GetCommitInfo(validCommitID)
@@ -408,8 +434,10 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 
 		// No error anymore
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 	})
 
 	t.Run("with recovery, commit-same, multiple invalid entries, recovered by authorized user", func(t *testing.T) {
@@ -427,8 +455,10 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 		entry.ID = entryID
 
 		verifier := NewPolicyVerifier(repo)
-		err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 
 		validCommitID := commitIDs[0] // track this for later
 		commitIDs = common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 1, gpgUnauthorizedKeyBytes)
@@ -438,8 +468,9 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 
 		// It's in an invalid state right now, error out
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 
 		invalidEntryIDs := []githash.Hash{entryID}
 
@@ -450,8 +481,9 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 
 		// It's still in an invalid state right now, error out
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 
 		invalidEntryIDs = append(invalidEntryIDs, entryID)
 
@@ -470,8 +502,10 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 
 		// No error anymore
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 	})
 
 	t.Run("with recovery, commit-same, unskipped invalid entries, recovered by authorized user", func(t *testing.T) {
@@ -489,8 +523,10 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 		entry.ID = entryID
 
 		verifier := NewPolicyVerifier(repo)
-		err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 
 		validCommitID := commitIDs[0] // track this for later
 		commitIDs = common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 1, gpgUnauthorizedKeyBytes)
@@ -500,8 +536,9 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 
 		// It's in an invalid state right now, error out
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 
 		invalidEntryIDs := []githash.Hash{entryID}
 
@@ -512,8 +549,9 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 
 		// It's still in an invalid state right now, error out
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 
 		// Fix using the known-good commit
 		if err := repo.SetReference(refName, validCommitID); err != nil {
@@ -530,8 +568,9 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 
 		// An invalid entry is not marked as skipped
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrInvalidEntryNotSkipped)
+		assert.Nil(t, report)
 	})
 
 	t.Run("with recovery, commit-same, recovered by authorized user, last good state is due to recovery", func(t *testing.T) {
@@ -549,8 +588,10 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 		entry.ID = entryID
 
 		verifier := NewPolicyVerifier(repo)
-		err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 
 		validCommitID := commitIDs[0] // track this for later
 		commitIDs = common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 5, gpgUnauthorizedKeyBytes)
@@ -560,8 +601,9 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 
 		// It's in an invalid state right now, error out
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 
 		// Fix using the known-good commit
 		if err := repo.SetReference(refName, validCommitID); err != nil {
@@ -578,8 +620,10 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 
 		// No error anymore
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 
 		// Send it into invalid state again
 		commitIDs = common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 5, gpgUnauthorizedKeyBytes)
@@ -589,8 +633,9 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 
 		// It's in an invalid state right now, error out
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 
 		// Fix using the known-good commit
 		if err := repo.SetReference(refName, validCommitID); err != nil {
@@ -607,8 +652,10 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 
 		// No error anymore
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 	})
 
 	t.Run("with recovery, error because recovery goes back too far, recovered by authorized user", func(t *testing.T) {
@@ -626,8 +673,10 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 		entry.ID = entryID
 
 		verifier := NewPolicyVerifier(repo)
-		err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 
 		invalidLastGoodCommitID := commitIDs[len(commitIDs)-1]
 
@@ -638,8 +687,10 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 		entry.ID = entryID
 
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 
 		commitIDs = common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 3, gpgUnauthorizedKeyBytes)
 		entry = rsl.NewReferenceEntry(refName, commitIDs[len(commitIDs)-1])
@@ -648,8 +699,9 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 
 		// It's in an invalid state right now, error out
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 
 		// Fix using the invalid last good commit
 		if err := repo.SetReference(refName, invalidLastGoodCommitID); err != nil {
@@ -666,8 +718,9 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 
 		// No error anymore
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 	})
 
 	t.Run("with recovery but recovered entry is also skipped, tree-same, recovered by authorized user", func(t *testing.T) {
@@ -685,8 +738,10 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 		entry.ID = entryID
 
 		verifier := NewPolicyVerifier(repo)
-		err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 
 		validCommitID := commitIDs[0] // track this for later
 		commitIDs = common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 5, gpgUnauthorizedKeyBytes)
@@ -696,8 +751,9 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 
 		// It's in an invalid state right now, error out
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 
 		// Fix using the known-good commit's tree
 		validCommitInfo, err := repo.GetCommitInfo(validCommitID)
@@ -722,16 +778,19 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 
 		// No error anymore
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 
 		// Skip the recovery entry as well
 		annotation = rsl.NewAnnotationEntry([]githash.Hash{entryID}, true, "invalid entry")
 		annotationID = common.CreateTestRSLAnnotationEntryCommit(t, repo, annotation, gpgKeyBytes)
 		annotation.ID = annotationID
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 	})
 
 	t.Run("with annotation but no fix entry", func(t *testing.T) {
@@ -749,8 +808,10 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 		entry.ID = entryID
 
 		verifier := NewPolicyVerifier(repo)
-		err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 
 		commitIDs = common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 5, gpgUnauthorizedKeyBytes)
 		entry = rsl.NewReferenceEntry(refName, commitIDs[len(commitIDs)-1])
@@ -759,8 +820,9 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 
 		// It's in an invalid state right now, error out
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 
 		// Create a skip annotation for the invalid entry
 		annotation := rsl.NewAnnotationEntry([]githash.Hash{entryID}, true, "invalid entry")
@@ -769,8 +831,9 @@ func TestVerifyRelativeForRefUsingPersons(t *testing.T) {
 
 		// No fix entry, error out
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 	})
 }
 
@@ -2078,11 +2141,14 @@ func TestVerifyRelativeForRef(t *testing.T) {
 		entry.ID = entryID
 
 		verifier := NewPolicyVerifier(repo)
-		err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 
-		err = verifier.VerifyRelativeForRef(testCtx, entry, firstEntry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, entry, firstEntry, refName)
 		assert.ErrorIs(t, err, rsl.ErrRSLEntryNotFound)
+		assert.Nil(t, report)
 	})
 
 	t.Run("controller policy update", func(t *testing.T) {
@@ -2145,9 +2211,10 @@ func TestVerifyRelativeForRef(t *testing.T) {
 		firstEntryID := common.CreateTestRSLReferenceEntryCommit(t, networkRepository, firstEntry, rootKeyBytes)
 		firstEntry.ID = firstEntryID
 		verifier := NewPolicyVerifier(networkRepository)
-		if err := verifier.VerifyRelativeForRef(testCtx, firstEntry, firstEntry, refName); err != nil {
-			t.Fatal(err)
-		}
+		report, err := verifier.VerifyRelativeForRef(testCtx, firstEntry, firstEntry, refName)
+		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, firstEntry.GetID(), report.LastRSLEntryVerified)
 
 		controllerState, err := LoadCurrentState(testCtx, controllerRepository, PolicyRef)
 		if err != nil {
@@ -2190,8 +2257,9 @@ func TestVerifyRelativeForRef(t *testing.T) {
 		lastEntry.ID = lastEntryID
 
 		verifier = NewPolicyVerifier(networkRepository)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, lastEntry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, lastEntry, refName)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 	})
 
 	t.Run("no recovery, first entry is the very first entry", func(t *testing.T) {
@@ -2209,11 +2277,14 @@ func TestVerifyRelativeForRef(t *testing.T) {
 		entry.ID = entryID
 
 		verifier := NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 
-		err = verifier.VerifyRelativeForRef(testCtx, entry, firstEntry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, entry, firstEntry, refName)
 		assert.ErrorIs(t, err, rsl.ErrRSLEntryNotFound)
+		assert.Nil(t, report)
 	})
 
 	t.Run("no recovery, first entry is the very first entry but policy is not applied", func(t *testing.T) {
@@ -2244,8 +2315,9 @@ func TestVerifyRelativeForRef(t *testing.T) {
 		entry.ID = entryID
 
 		verifier := NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrPolicyNotFound)
+		assert.Nil(t, report)
 	})
 
 	t.Run("invalidly signed metadata in policy transition", func(t *testing.T) {
@@ -2280,8 +2352,9 @@ func TestVerifyRelativeForRef(t *testing.T) {
 		}
 
 		verifier := NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstPolicyEntry, lastPolicyEntry, refName)
+		report, err := verifier.VerifyRelativeForRef(testCtx, firstPolicyEntry, lastPolicyEntry, refName)
 		assert.ErrorIs(t, err, ErrVerifierConditionsUnmet)
+		assert.Nil(t, report)
 	})
 
 	t.Run("invalidly signed metadata in first policy", func(t *testing.T) {
@@ -2315,8 +2388,9 @@ func TestVerifyRelativeForRef(t *testing.T) {
 		}
 
 		verifier := NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, lastEntry, refName)
+		report, err := verifier.VerifyRelativeForRef(testCtx, firstEntry, lastEntry, refName)
 		assert.ErrorIs(t, err, ErrVerifierConditionsUnmet)
+		assert.Nil(t, report)
 	})
 
 	t.Run("with recovery, commit-same, recovered by authorized user", func(t *testing.T) {
@@ -2334,8 +2408,10 @@ func TestVerifyRelativeForRef(t *testing.T) {
 		entry.ID = entryID
 
 		verifier := NewPolicyVerifier(repo)
-		err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 
 		validCommitID := commitIDs[0] // track this for later
 		commitIDs = common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 5, gpgUnauthorizedKeyBytes)
@@ -2345,8 +2421,9 @@ func TestVerifyRelativeForRef(t *testing.T) {
 
 		// It's in an invalid state right now, error out
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 
 		// Fix using the known-good commit
 		if err := repo.SetReference(refName, validCommitID); err != nil {
@@ -2363,8 +2440,10 @@ func TestVerifyRelativeForRef(t *testing.T) {
 
 		// No error anymore
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 	})
 
 	t.Run("with recovery, commit-same, recovered by unauthorized user", func(t *testing.T) {
@@ -2382,8 +2461,10 @@ func TestVerifyRelativeForRef(t *testing.T) {
 		entry.ID = entryID
 
 		verifier := NewPolicyVerifier(repo)
-		err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 
 		validCommitID := commitIDs[0] // track this for later
 		commitIDs = common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 5, gpgUnauthorizedKeyBytes)
@@ -2393,8 +2474,9 @@ func TestVerifyRelativeForRef(t *testing.T) {
 
 		// It's in an invalid state right now, error out
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 
 		// Fix using the known-good commit
 		if err := repo.SetReference(refName, validCommitID); err != nil {
@@ -2411,8 +2493,10 @@ func TestVerifyRelativeForRef(t *testing.T) {
 
 		// No error anymore
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 	})
 
 	t.Run("with recovery, tree-same, recovered by authorized user", func(t *testing.T) {
@@ -2430,8 +2514,10 @@ func TestVerifyRelativeForRef(t *testing.T) {
 		entry.ID = entryID
 
 		verifier := NewPolicyVerifier(repo)
-		err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 
 		validCommitID := commitIDs[0] // track this for later
 		commitIDs = common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 5, gpgUnauthorizedKeyBytes)
@@ -2441,8 +2527,9 @@ func TestVerifyRelativeForRef(t *testing.T) {
 
 		// It's in an invalid state right now, error out
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 
 		// Fix using the known-good commit's tree
 		validCommitInfo, err := repo.GetCommitInfo(validCommitID)
@@ -2467,8 +2554,10 @@ func TestVerifyRelativeForRef(t *testing.T) {
 
 		// No error anymore
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 	})
 
 	t.Run("with recovery, tree-same, recovered by unauthorized user", func(t *testing.T) {
@@ -2486,8 +2575,10 @@ func TestVerifyRelativeForRef(t *testing.T) {
 		entry.ID = entryID
 
 		verifier := NewPolicyVerifier(repo)
-		err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 
 		validCommitID := commitIDs[0] // track this for later
 		commitIDs = common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 5, gpgUnauthorizedKeyBytes)
@@ -2497,8 +2588,9 @@ func TestVerifyRelativeForRef(t *testing.T) {
 
 		// It's in an invalid state right now, error out
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 
 		// Fix using the known-good commit's tree
 		validCommitInfo, err := repo.GetCommitInfo(validCommitID)
@@ -2523,8 +2615,10 @@ func TestVerifyRelativeForRef(t *testing.T) {
 
 		// No error anymore
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 	})
 
 	t.Run("with recovery, commit-same, multiple invalid entries, recovered by authorized user", func(t *testing.T) {
@@ -2542,8 +2636,10 @@ func TestVerifyRelativeForRef(t *testing.T) {
 		entry.ID = entryID
 
 		verifier := NewPolicyVerifier(repo)
-		err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 
 		validCommitID := commitIDs[0] // track this for later
 		commitIDs = common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 1, gpgUnauthorizedKeyBytes)
@@ -2553,8 +2649,9 @@ func TestVerifyRelativeForRef(t *testing.T) {
 
 		// It's in an invalid state right now, error out
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 
 		invalidEntryIDs := []githash.Hash{entryID}
 
@@ -2565,8 +2662,9 @@ func TestVerifyRelativeForRef(t *testing.T) {
 
 		// It's still in an invalid state right now, error out
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 
 		invalidEntryIDs = append(invalidEntryIDs, entryID)
 
@@ -2585,8 +2683,10 @@ func TestVerifyRelativeForRef(t *testing.T) {
 
 		// No error anymore
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 	})
 
 	t.Run("with recovery, commit-same, unskipped invalid entries, recovered by authorized user", func(t *testing.T) {
@@ -2604,8 +2704,10 @@ func TestVerifyRelativeForRef(t *testing.T) {
 		entry.ID = entryID
 
 		verifier := NewPolicyVerifier(repo)
-		err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 
 		validCommitID := commitIDs[0] // track this for later
 		commitIDs = common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 1, gpgUnauthorizedKeyBytes)
@@ -2615,8 +2717,9 @@ func TestVerifyRelativeForRef(t *testing.T) {
 
 		// It's in an invalid state right now, error out
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 
 		invalidEntryIDs := []githash.Hash{entryID}
 
@@ -2627,8 +2730,9 @@ func TestVerifyRelativeForRef(t *testing.T) {
 
 		// It's still in an invalid state right now, error out
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 
 		// Fix using the known-good commit
 		if err := repo.SetReference(refName, validCommitID); err != nil {
@@ -2645,8 +2749,9 @@ func TestVerifyRelativeForRef(t *testing.T) {
 
 		// An invalid entry is not marked as skipped
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrInvalidEntryNotSkipped)
+		assert.Nil(t, report)
 	})
 
 	t.Run("with recovery, commit-same, recovered by authorized user, last good state is due to recovery", func(t *testing.T) {
@@ -2664,8 +2769,10 @@ func TestVerifyRelativeForRef(t *testing.T) {
 		entry.ID = entryID
 
 		verifier := NewPolicyVerifier(repo)
-		err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 
 		validCommitID := commitIDs[0] // track this for later
 		commitIDs = common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 5, gpgUnauthorizedKeyBytes)
@@ -2675,8 +2782,9 @@ func TestVerifyRelativeForRef(t *testing.T) {
 
 		// It's in an invalid state right now, error out
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 
 		// Fix using the known-good commit
 		if err := repo.SetReference(refName, validCommitID); err != nil {
@@ -2693,8 +2801,10 @@ func TestVerifyRelativeForRef(t *testing.T) {
 
 		// No error anymore
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 
 		// Send it into invalid state again
 		commitIDs = common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 5, gpgUnauthorizedKeyBytes)
@@ -2704,8 +2814,9 @@ func TestVerifyRelativeForRef(t *testing.T) {
 
 		// It's in an invalid state right now, error out
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 
 		// Fix using the known-good commit
 		if err := repo.SetReference(refName, validCommitID); err != nil {
@@ -2722,8 +2833,10 @@ func TestVerifyRelativeForRef(t *testing.T) {
 
 		// No error anymore
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 	})
 
 	t.Run("with recovery, error because recovery goes back too far, recovered by authorized user", func(t *testing.T) {
@@ -2741,8 +2854,10 @@ func TestVerifyRelativeForRef(t *testing.T) {
 		entry.ID = entryID
 
 		verifier := NewPolicyVerifier(repo)
-		err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 
 		invalidLastGoodCommitID := commitIDs[len(commitIDs)-1]
 
@@ -2753,8 +2868,10 @@ func TestVerifyRelativeForRef(t *testing.T) {
 		entry.ID = entryID
 
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 
 		commitIDs = common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 3, gpgUnauthorizedKeyBytes)
 		entry = rsl.NewReferenceEntry(refName, commitIDs[len(commitIDs)-1])
@@ -2763,8 +2880,9 @@ func TestVerifyRelativeForRef(t *testing.T) {
 
 		// It's in an invalid state right now, error out
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 
 		// Fix using the invalid last good commit
 		if err := repo.SetReference(refName, invalidLastGoodCommitID); err != nil {
@@ -2781,8 +2899,9 @@ func TestVerifyRelativeForRef(t *testing.T) {
 
 		// No error anymore
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 	})
 
 	t.Run("with recovery but recovered entry is also skipped, tree-same, recovered by authorized user", func(t *testing.T) {
@@ -2800,8 +2919,10 @@ func TestVerifyRelativeForRef(t *testing.T) {
 		entry.ID = entryID
 
 		verifier := NewPolicyVerifier(repo)
-		err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 
 		validCommitID := commitIDs[0] // track this for later
 		commitIDs = common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 5, gpgUnauthorizedKeyBytes)
@@ -2811,8 +2932,9 @@ func TestVerifyRelativeForRef(t *testing.T) {
 
 		// It's in an invalid state right now, error out
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 
 		// Fix using the known-good commit's tree
 		validCommitInfo, err := repo.GetCommitInfo(validCommitID)
@@ -2837,16 +2959,19 @@ func TestVerifyRelativeForRef(t *testing.T) {
 
 		// No error anymore
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 
 		// Skip the recovery entry as well
 		annotation = rsl.NewAnnotationEntry([]githash.Hash{entryID}, true, "invalid entry")
 		annotationID = common.CreateTestRSLAnnotationEntryCommit(t, repo, annotation, gpgKeyBytes)
 		annotation.ID = annotationID
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 	})
 
 	t.Run("with annotation but no fix entry", func(t *testing.T) {
@@ -2864,8 +2989,10 @@ func TestVerifyRelativeForRef(t *testing.T) {
 		entry.ID = entryID
 
 		verifier := NewPolicyVerifier(repo)
-		err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 
 		commitIDs = common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 5, gpgUnauthorizedKeyBytes)
 		entry = rsl.NewReferenceEntry(refName, commitIDs[len(commitIDs)-1])
@@ -2874,8 +3001,9 @@ func TestVerifyRelativeForRef(t *testing.T) {
 
 		// It's in an invalid state right now, error out
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 
 		// Create a skip annotation for the invalid entry
 		annotation := rsl.NewAnnotationEntry([]githash.Hash{entryID}, true, "invalid entry")
@@ -2884,8 +3012,9 @@ func TestVerifyRelativeForRef(t *testing.T) {
 
 		// No fix entry, error out
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 	})
 
 	t.Run("with recovery when recovery is not needed", func(t *testing.T) {
@@ -2946,8 +3075,10 @@ func TestVerifyRelativeForRef(t *testing.T) {
 
 		// At this point, the verifier should pass; the change does not violate policy
 		verifier := NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err := verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 
 		// Do this again so we have two successive valid changes
 		commitIDs = common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 2, gpgKeyBytes)
@@ -2985,8 +3116,10 @@ func TestVerifyRelativeForRef(t *testing.T) {
 
 		// At this point, the verifier should pass; the change does not violate policy
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.NoError(t, err)
+		assert.Equal(t, firstEntry.GetID(), report.FirstRSLEntryVerified)
+		assert.Equal(t, entry.GetID(), report.LastRSLEntryVerified)
 
 		// Pretend the second valid change is actually invalid, "recover from
 		// it" but without the threshold validation
@@ -3006,8 +3139,9 @@ func TestVerifyRelativeForRef(t *testing.T) {
 		// Verification results in error because recovery was not needed and the
 		// rollback is invalid
 		verifier = NewPolicyVerifier(repo)
-		err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
+		report, err = verifier.VerifyRelativeForRef(testCtx, firstEntry, entry, refName)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 	})
 }
 
@@ -3024,8 +3158,10 @@ func TestVerifyEntry(t *testing.T) {
 				entryID := common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
 				entry.ID = entryID
 
-				err := verifyEntry(testCtx, repo, state, nil, entry)
+				report, err := verifyEntry(testCtx, repo, state, nil, entry)
 				assert.NoError(t, err)
+				assert.Equal(t, state.policyID, report.PolicyID)
+				assert.Equal(t, entry.ID, report.EntryID)
 			})
 		}
 	})
@@ -3038,8 +3174,10 @@ func TestVerifyEntry(t *testing.T) {
 		entryID := common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
 		entry.ID = entryID
 
-		err := verifyEntry(testCtx, repo, state, nil, entry)
+		report, err := verifyEntry(testCtx, repo, state, nil, entry)
 		assert.NoError(t, err)
+		assert.Equal(t, state.policyID, report.PolicyID)
+		assert.Equal(t, entry.ID, report.EntryID)
 	})
 
 	t.Run("successful verification with higher threshold using v0.1 reference authorization", func(t *testing.T) {
@@ -3093,8 +3231,10 @@ func TestVerifyEntry(t *testing.T) {
 		entryID := common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
 		entry.ID = entryID
 
-		err = verifyEntry(testCtx, repo, state, currentAttestations, entry)
+		report, err := verifyEntry(testCtx, repo, state, currentAttestations, entry)
 		assert.NoError(t, err)
+		assert.Equal(t, state.policyID, report.PolicyID)
+		assert.Equal(t, entry.ID, report.EntryID)
 	})
 
 	t.Run("successful verification with higher threshold using latest reference authorization", func(t *testing.T) {
@@ -3152,8 +3292,10 @@ func TestVerifyEntry(t *testing.T) {
 				entryID := common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
 				entry.ID = entryID
 
-				err = verifyEntry(testCtx, repo, state, currentAttestations, entry)
+				report, err := verifyEntry(testCtx, repo, state, currentAttestations, entry)
 				assert.NoError(t, err)
+				assert.Equal(t, state.policyID, report.PolicyID)
+				assert.Equal(t, entry.ID, report.EntryID)
 			})
 		}
 	})
@@ -3210,8 +3352,10 @@ func TestVerifyEntry(t *testing.T) {
 		entryID := common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
 		entry.ID = entryID
 
-		err = verifyEntry(testCtx, repo, state, currentAttestations, entry)
+		report, err := verifyEntry(testCtx, repo, state, currentAttestations, entry)
 		assert.NoError(t, err)
+		assert.Equal(t, state.policyID, report.PolicyID)
+		assert.Equal(t, entry.ID, report.EntryID)
 	})
 
 	t.Run("unsuccessful verification with higher threshold but using GitHub approval due to invalid app key", func(t *testing.T) {
@@ -3266,8 +3410,9 @@ func TestVerifyEntry(t *testing.T) {
 		entryID := common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
 		entry.ID = entryID
 
-		err = verifyEntry(testCtx, repo, state, currentAttestations, entry)
+		report, err := verifyEntry(testCtx, repo, state, currentAttestations, entry)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 	})
 
 	t.Run("successful verification with higher threshold but using GitHub approval and reference authorization v0.2", func(t *testing.T) {
@@ -3346,8 +3491,10 @@ func TestVerifyEntry(t *testing.T) {
 		entryID := common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
 		entry.ID = entryID
 
-		err = verifyEntry(testCtx, repo, state, currentAttestations, entry)
+		report, err := verifyEntry(testCtx, repo, state, currentAttestations, entry)
 		assert.NoError(t, err)
+		assert.Equal(t, state.policyID, report.PolicyID)
+		assert.Equal(t, entry.ID, report.EntryID)
 	})
 
 	t.Run("unsuccessful verification with higher threshold but using GitHub approval from untrusted key and reference authorization v0.2", func(t *testing.T) {
@@ -3426,8 +3573,9 @@ func TestVerifyEntry(t *testing.T) {
 		entryID := common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
 		entry.ID = entryID
 
-		err = verifyEntry(testCtx, repo, state, currentAttestations, entry)
+		report, err := verifyEntry(testCtx, repo, state, currentAttestations, entry)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 	})
 
 	t.Run("unsuccessful verification with higher threshold but using GitHub approval", func(t *testing.T) {
@@ -3481,8 +3629,9 @@ func TestVerifyEntry(t *testing.T) {
 		entryID := common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
 		entry.ID = entryID
 
-		err = verifyEntry(testCtx, repo, state, currentAttestations, entry)
+		report, err := verifyEntry(testCtx, repo, state, currentAttestations, entry)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 	})
 
 	t.Run("unsuccessful verification with higher threshold when a person signs reference authorization and uses GitHub approval", func(t *testing.T) {
@@ -3568,8 +3717,9 @@ func TestVerifyEntry(t *testing.T) {
 		// We have an RSL signature from jane.doe, a GitHub approval from
 		// john.doe and a reference authorization from john.doe
 		// Insufficient to meet threshold 3
-		err = verifyEntry(testCtx, repo, state, currentAttestations, entry)
+		report, err := verifyEntry(testCtx, repo, state, currentAttestations, entry)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 	})
 
 	t.Run("successful verification with global threshold constraint", func(t *testing.T) {
@@ -3622,8 +3772,10 @@ func TestVerifyEntry(t *testing.T) {
 		entryID := common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
 		entry.ID = entryID
 
-		err = verifyEntry(testCtx, repo, state, currentAttestations, entry)
+		report, err := verifyEntry(testCtx, repo, state, currentAttestations, entry)
 		assert.NoError(t, err)
+		assert.Equal(t, state.policyID, report.PolicyID)
+		assert.Equal(t, entry.ID, report.EntryID)
 	})
 
 	t.Run("unsuccessful verification with global threshold constraint", func(t *testing.T) {
@@ -3676,8 +3828,9 @@ func TestVerifyEntry(t *testing.T) {
 		entryID := common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
 		entry.ID = entryID
 
-		err = verifyEntry(testCtx, repo, state, currentAttestations, entry)
+		report, err := verifyEntry(testCtx, repo, state, currentAttestations, entry)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 	})
 
 	t.Run("verify block force pushes rule for protected ref", func(t *testing.T) {
@@ -3695,8 +3848,10 @@ func TestVerifyEntry(t *testing.T) {
 		}
 
 		// Only one entry, this is fine
-		err = verifyEntry(testCtx, repo, state, currentAttestations, entry)
+		report, err := verifyEntry(testCtx, repo, state, currentAttestations, entry)
 		assert.NoError(t, err)
+		assert.Equal(t, state.policyID, report.PolicyID)
+		assert.Equal(t, entry.ID, report.EntryID)
 
 		// Add more entries
 		commitIDs = common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 1, gpgKeyBytes)
@@ -3705,8 +3860,10 @@ func TestVerifyEntry(t *testing.T) {
 		entry.ID = entryID
 
 		// Still fine
-		err = verifyEntry(testCtx, repo, state, currentAttestations, entry)
+		report, err = verifyEntry(testCtx, repo, state, currentAttestations, entry)
 		assert.NoError(t, err)
+		assert.Equal(t, state.policyID, report.PolicyID)
+		assert.Equal(t, entry.ID, report.EntryID)
 
 		// Rewrite history altogether
 		// Delete ref
@@ -3722,8 +3879,9 @@ func TestVerifyEntry(t *testing.T) {
 		entry.ID = entryID
 
 		// Not fine
-		err = verifyEntry(testCtx, repo, state, currentAttestations, entry)
+		report, err = verifyEntry(testCtx, repo, state, currentAttestations, entry)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 	})
 
 	t.Run("verify block force pushes rule for unprotected ref", func(t *testing.T) {
@@ -3742,8 +3900,10 @@ func TestVerifyEntry(t *testing.T) {
 		}
 
 		// Only one entry, this is fine
-		err = verifyEntry(testCtx, repo, state, currentAttestations, entry)
+		report, err := verifyEntry(testCtx, repo, state, currentAttestations, entry)
 		assert.NoError(t, err)
+		assert.Equal(t, state.policyID, report.PolicyID)
+		assert.Equal(t, entry.ID, report.EntryID)
 
 		// Add more entries
 		commitIDs = common.AddNTestCommitsToSpecifiedRef(t, repo, refName, 1, gpgKeyBytes)
@@ -3752,8 +3912,10 @@ func TestVerifyEntry(t *testing.T) {
 		entry.ID = entryID
 
 		// Still fine
-		err = verifyEntry(testCtx, repo, state, currentAttestations, entry)
+		report, err = verifyEntry(testCtx, repo, state, currentAttestations, entry)
 		assert.NoError(t, err)
+		assert.Equal(t, state.policyID, report.PolicyID)
+		assert.Equal(t, entry.ID, report.EntryID)
 
 		// Rewrite history altogether
 		// Delete ref
@@ -3769,8 +3931,10 @@ func TestVerifyEntry(t *testing.T) {
 		entry.ID = entryID
 
 		// Still fine; this ref is not protected
-		err = verifyEntry(testCtx, repo, state, currentAttestations, entry)
+		report, err = verifyEntry(testCtx, repo, state, currentAttestations, entry)
 		assert.NoError(t, err)
+		assert.Equal(t, state.policyID, report.PolicyID)
+		assert.Equal(t, entry.ID, report.EntryID)
 	})
 
 	t.Run("verify global rules applied from controller repository", func(t *testing.T) {
@@ -3871,8 +4035,10 @@ func TestVerifyEntry(t *testing.T) {
 		entry.ID = entryID
 
 		// We meet the threshold of with the reference authorization, so this should be successful
-		err = verifyEntry(testCtx, networkRepository, networkState, currentAttestations, entry)
+		report, err := verifyEntry(testCtx, networkRepository, networkState, currentAttestations, entry)
 		assert.NoError(t, err)
+		assert.Equal(t, networkState.policyID, report.PolicyID)
+		assert.Equal(t, entry.ID, report.EntryID)
 
 		// Make another change without reference authorization
 		commitIDs = common.AddNTestCommitsToSpecifiedRef(t, networkRepository, refName, 2, gpgKeyBytes)
@@ -3880,8 +4046,9 @@ func TestVerifyEntry(t *testing.T) {
 		entryID = common.CreateTestRSLReferenceEntryCommit(t, networkRepository, entry, gpgKeyBytes)
 		entry.ID = entryID
 
-		err = verifyEntry(testCtx, networkRepository, networkState, currentAttestations, entry)
+		report, err = verifyEntry(testCtx, networkRepository, networkState, currentAttestations, entry)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 	})
 
 	t.Run("both global and policy rule declared, global rule threshold less than policy rule", func(t *testing.T) {
@@ -3897,8 +4064,9 @@ func TestVerifyEntry(t *testing.T) {
 		entryID := common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
 		entry.ID = entryID
 
-		err = verifyEntry(testCtx, repo, state, nil, entry)
+		report, err := verifyEntry(testCtx, repo, state, nil, entry)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 
 		// Test that a keyholder not authorized for main but still added to
 		// policy cannot satisfy the branch protection rule
@@ -3913,8 +4081,9 @@ func TestVerifyEntry(t *testing.T) {
 		entryID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgUnauthorizedKeyBytes)
 		entry.ID = entryID
 
-		err = verifyEntry(testCtx, repo, state, nil, entry)
+		report, err = verifyEntry(testCtx, repo, state, nil, entry)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 	})
 }
 
@@ -3940,8 +4109,10 @@ func TestVerifyTagEntry(t *testing.T) {
 		entryID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
 		entry.ID = entryID
 
-		err := verifyTagEntry(testCtx, repo, policy, nil, entry)
+		report, err := verifyTagEntry(testCtx, repo, policy, nil, entry)
 		assert.NoError(t, err)
+		assert.Equal(t, policy.policyID, report.PolicyID)
+		assert.Equal(t, entry.ID, report.EntryID)
 	})
 
 	t.Run("with tag specific policy", func(t *testing.T) {
@@ -3960,8 +4131,10 @@ func TestVerifyTagEntry(t *testing.T) {
 		entryID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
 		entry.ID = entryID
 
-		err := verifyTagEntry(testCtx, repo, policy, nil, entry)
+		report, err := verifyTagEntry(testCtx, repo, policy, nil, entry)
 		assert.NoError(t, err)
+		assert.Equal(t, policy.policyID, report.PolicyID)
+		assert.Equal(t, entry.ID, report.EntryID)
 	})
 
 	t.Run("with threshold tag specific policy", func(t *testing.T) {
@@ -3985,8 +4158,10 @@ func TestVerifyTagEntry(t *testing.T) {
 		entryID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
 		entry.ID = entryID
 
-		err := verifyTagEntry(testCtx, repo, policy, currentAttestations, entry)
+		report, err := verifyTagEntry(testCtx, repo, policy, currentAttestations, entry)
 		assert.NoError(t, err)
+		assert.Equal(t, policy.policyID, report.PolicyID)
+		assert.Equal(t, entry.ID, report.EntryID)
 	})
 
 	t.Run("with tag specific policy, unauthorized", func(t *testing.T) {
@@ -4005,8 +4180,9 @@ func TestVerifyTagEntry(t *testing.T) {
 		entryID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
 		entry.ID = entryID
 
-		err := verifyTagEntry(testCtx, repo, policy, nil, entry)
+		report, err := verifyTagEntry(testCtx, repo, policy, nil, entry)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 	})
 
 	t.Run("with threshold tag specific policy, unauthorized", func(t *testing.T) {
@@ -4031,8 +4207,9 @@ func TestVerifyTagEntry(t *testing.T) {
 		entryID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
 		entry.ID = entryID
 
-		err := verifyTagEntry(testCtx, repo, policy, currentAttestations, entry)
+		report, err := verifyTagEntry(testCtx, repo, policy, currentAttestations, entry)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 	})
 
 	t.Run("with tag specific policy, unsigned annotated tag", func(t *testing.T) {
@@ -4051,8 +4228,10 @@ func TestVerifyTagEntry(t *testing.T) {
 		entryID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
 		entry.ID = entryID
 
-		err := verifyTagEntry(testCtx, repo, policy, nil, entry)
+		report, err := verifyTagEntry(testCtx, repo, policy, nil, entry)
 		assert.NoError(t, err)
+		assert.Equal(t, policy.policyID, report.PolicyID)
+		assert.Equal(t, entry.ID, report.EntryID)
 	})
 
 	t.Run("with tag specific policy, lightweight tag", func(t *testing.T) {
@@ -4073,8 +4252,10 @@ func TestVerifyTagEntry(t *testing.T) {
 		entryID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
 		entry.ID = entryID
 
-		err := verifyTagEntry(testCtx, repo, policy, nil, entry)
+		report, err := verifyTagEntry(testCtx, repo, policy, nil, entry)
 		assert.NoError(t, err)
+		assert.Equal(t, policy.policyID, report.PolicyID)
+		assert.Equal(t, entry.ID, report.EntryID)
 	})
 
 	t.Run("with tag specific policy, tag signed by key not in policy", func(t *testing.T) {
@@ -4093,8 +4274,10 @@ func TestVerifyTagEntry(t *testing.T) {
 		entryID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
 		entry.ID = entryID
 
-		err := verifyTagEntry(testCtx, repo, policy, nil, entry)
+		report, err := verifyTagEntry(testCtx, repo, policy, nil, entry)
 		assert.NoError(t, err)
+		assert.Equal(t, policy.policyID, report.PolicyID)
+		assert.Equal(t, entry.ID, report.EntryID)
 	})
 
 	t.Run("with tag specific policy, unsigned tag, unauthorized", func(t *testing.T) {
@@ -4113,8 +4296,9 @@ func TestVerifyTagEntry(t *testing.T) {
 		entryID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgUnauthorizedKeyBytes)
 		entry.ID = entryID
 
-		err := verifyTagEntry(testCtx, repo, policy, nil, entry)
+		report, err := verifyTagEntry(testCtx, repo, policy, nil, entry)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 	})
 
 	t.Run("with threshold tag specific policy, tag signed by key not in policy", func(t *testing.T) {
@@ -4138,8 +4322,10 @@ func TestVerifyTagEntry(t *testing.T) {
 		entryID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
 		entry.ID = entryID
 
-		err := verifyTagEntry(testCtx, repo, policy, currentAttestations, entry)
+		report, err := verifyTagEntry(testCtx, repo, policy, currentAttestations, entry)
 		assert.NoError(t, err)
+		assert.Equal(t, policy.policyID, report.PolicyID)
+		assert.Equal(t, entry.ID, report.EntryID)
 	})
 
 	t.Run("with tag specific policy, lightweight tag, unsigned commit", func(t *testing.T) {
@@ -4162,8 +4348,10 @@ func TestVerifyTagEntry(t *testing.T) {
 		entry := rsl.NewReferenceEntry(tagRefName, commitID)
 		entry.ID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
 
-		err = verifyTagEntry(testCtx, repo, policy, nil, entry)
+		report, err := verifyTagEntry(testCtx, repo, policy, nil, entry)
 		assert.NoError(t, err)
+		assert.Equal(t, policy.policyID, report.PolicyID)
+		assert.Equal(t, entry.ID, report.EntryID)
 	})
 
 	t.Run("with tag specific policy, lightweight tag, commit signed by key not in policy", func(t *testing.T) {
@@ -4179,8 +4367,10 @@ func TestVerifyTagEntry(t *testing.T) {
 		entry := rsl.NewReferenceEntry(tagRefName, commitIDs[0])
 		entry.ID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
 
-		err := verifyTagEntry(testCtx, repo, policy, nil, entry)
+		report, err := verifyTagEntry(testCtx, repo, policy, nil, entry)
 		assert.NoError(t, err)
+		assert.Equal(t, policy.policyID, report.PolicyID)
+		assert.Equal(t, entry.ID, report.EntryID)
 	})
 
 	t.Run("with tag specific policy, file rules are not evaluated for tags", func(t *testing.T) {
@@ -4192,8 +4382,9 @@ func TestVerifyTagEntry(t *testing.T) {
 		branchEntry := rsl.NewReferenceEntry(branchRefName, commitIDs[0])
 		branchEntry.ID = common.CreateTestRSLReferenceEntryCommit(t, repo, branchEntry, gpgKeyBytes)
 
-		err := verifyEntry(testCtx, repo, policy, nil, branchEntry)
+		report, err := verifyEntry(testCtx, repo, policy, nil, branchEntry)
 		require.ErrorContains(t, err, "verifying file namespace policies failed")
+		assert.Nil(t, report)
 
 		tagRefName := gitinterface.TagReferenceName("v1")
 		require.NoError(t, repo.SetReference(tagRefName, commitIDs[0]))
@@ -4201,8 +4392,10 @@ func TestVerifyTagEntry(t *testing.T) {
 		tagEntry := rsl.NewReferenceEntry(tagRefName, commitIDs[0])
 		tagEntry.ID = common.CreateTestRSLReferenceEntryCommit(t, repo, tagEntry, gpgKeyBytes)
 
-		err = verifyEntry(testCtx, repo, policy, nil, tagEntry)
+		report, err = verifyEntry(testCtx, repo, policy, nil, tagEntry)
 		assert.NoError(t, err)
+		assert.Equal(t, policy.policyID, report.PolicyID)
+		assert.Equal(t, tagEntry.ID, report.EntryID)
 	})
 
 	t.Run("with tag specific policy, entry is verified independently of the local tag reference", func(t *testing.T) {
@@ -4217,8 +4410,10 @@ func TestVerifyTagEntry(t *testing.T) {
 
 		// Older entries must verify after the tag moves. The local reference is
 		// compared with the latest entry only, once verification succeeds.
-		err := verifyTagEntry(testCtx, repo, policy, nil, entry)
+		report, err := verifyTagEntry(testCtx, repo, policy, nil, entry)
 		assert.NoError(t, err)
+		assert.Equal(t, policy.policyID, report.PolicyID)
+		assert.Equal(t, entry.ID, report.EntryID)
 	})
 
 	t.Run("with threshold tag specific policy, RSL entry and authorization by the same principal", func(t *testing.T) {
@@ -4232,8 +4427,9 @@ func TestVerifyTagEntry(t *testing.T) {
 		entry := rsl.NewReferenceEntry(tagRefName, tagID)
 		entry.ID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, targets1KeyBytes)
 
-		err := verifyTagEntry(testCtx, repo, policy, currentAttestations, entry)
+		report, err := verifyTagEntry(testCtx, repo, policy, currentAttestations, entry)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 	})
 
 	t.Run("with threshold tag specific policy, authorization for the tag object instead of its target", func(t *testing.T) {
@@ -4247,8 +4443,9 @@ func TestVerifyTagEntry(t *testing.T) {
 		entry := rsl.NewReferenceEntry(tagRefName, tagID)
 		entry.ID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
 
-		err := verifyTagEntry(testCtx, repo, policy, currentAttestations, entry)
+		report, err := verifyTagEntry(testCtx, repo, policy, currentAttestations, entry)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 	})
 
 	t.Run("with threshold tag specific policy, authorization for an inner tag instead of the peeled target", func(t *testing.T) {
@@ -4263,8 +4460,9 @@ func TestVerifyTagEntry(t *testing.T) {
 		entry := rsl.NewReferenceEntry(tagRefName, tagID)
 		entry.ID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
 
-		err := verifyTagEntry(testCtx, repo, policy, currentAttestations, entry)
+		report, err := verifyTagEntry(testCtx, repo, policy, currentAttestations, entry)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 	})
 
 	t.Run("with tag specific policy, second entry for tag by authorized signer", func(t *testing.T) {
@@ -4276,16 +4474,20 @@ func TestVerifyTagEntry(t *testing.T) {
 		entry := rsl.NewReferenceEntry(gitinterface.TagReferenceName("v1"), tagID)
 		entry.ID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
 
-		err := verifyTagEntry(testCtx, repo, policy, nil, entry)
+		report, err := verifyTagEntry(testCtx, repo, policy, nil, entry)
 		require.NoError(t, err)
+		assert.Equal(t, policy.policyID, report.PolicyID)
+		assert.Equal(t, entry.ID, report.EntryID)
 
 		tagID = common.CreateTestSignedTag(t, repo, "v1", commitIDs[1], gpgKeyBytes)
 
 		entry = rsl.NewReferenceEntry(gitinterface.TagReferenceName("v1"), tagID)
 		entry.ID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
 
-		err = verifyTagEntry(testCtx, repo, policy, nil, entry)
+		report, err = verifyTagEntry(testCtx, repo, policy, nil, entry)
 		assert.NoError(t, err)
+		assert.Equal(t, policy.policyID, report.PolicyID)
+		assert.Equal(t, entry.ID, report.EntryID)
 	})
 
 	t.Run("with tag specific policy, second entry for tag by unauthorized signer", func(t *testing.T) {
@@ -4297,16 +4499,19 @@ func TestVerifyTagEntry(t *testing.T) {
 		entry := rsl.NewReferenceEntry(gitinterface.TagReferenceName("v1"), tagID)
 		entry.ID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
 
-		err := verifyTagEntry(testCtx, repo, policy, nil, entry)
+		report, err := verifyTagEntry(testCtx, repo, policy, nil, entry)
 		require.NoError(t, err)
+		assert.Equal(t, policy.policyID, report.PolicyID)
+		assert.Equal(t, entry.ID, report.EntryID)
 
 		tagID = common.CreateTestSignedTag(t, repo, "v1", commitIDs[1], gpgKeyBytes)
 
 		entry = rsl.NewReferenceEntry(gitinterface.TagReferenceName("v1"), tagID)
 		entry.ID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgUnauthorizedKeyBytes)
 
-		err = verifyTagEntry(testCtx, repo, policy, nil, entry)
+		report, err = verifyTagEntry(testCtx, repo, policy, nil, entry)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 	})
 
 	t.Run("with threshold tag specific policy, second entry for tag needs full threshold", func(t *testing.T) {
@@ -4319,16 +4524,19 @@ func TestVerifyTagEntry(t *testing.T) {
 		entry := rsl.NewReferenceEntry(gitinterface.TagReferenceName("v1"), tagID)
 		entry.ID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
 
-		err := verifyTagEntry(testCtx, repo, policy, currentAttestations, entry)
+		report, err := verifyTagEntry(testCtx, repo, policy, currentAttestations, entry)
 		require.NoError(t, err)
+		assert.Equal(t, policy.policyID, report.PolicyID)
+		assert.Equal(t, entry.ID, report.EntryID)
 
 		tagID = common.CreateTestSignedTag(t, repo, "v1", commitIDs[1], gpgKeyBytes)
 
 		entry = rsl.NewReferenceEntry(gitinterface.TagReferenceName("v1"), tagID)
 		entry.ID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
 
-		err = verifyTagEntry(testCtx, repo, policy, nil, entry)
+		report, err = verifyTagEntry(testCtx, repo, policy, nil, entry)
 		assert.ErrorIs(t, err, ErrVerificationFailed)
+		assert.Nil(t, report)
 	})
 }
 
@@ -4392,11 +4600,14 @@ func TestVerifyTagEntryObjectFormats(t *testing.T) {
 				entry = rsl.NewReferenceEntry(gitinterface.TagReferenceName("v1"), tagID)
 				entry.ID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
 
-				err := verifyTagEntry(testCtx, repo, policy, nil, entry)
+				report, err := verifyTagEntry(testCtx, repo, policy, nil, entry)
 				if test.wantErr != nil {
 					assert.ErrorIs(t, err, test.wantErr)
+					assert.Nil(t, report)
 				} else {
 					assert.NoError(t, err)
+					assert.Equal(t, policy.policyID, report.PolicyID)
+					assert.Equal(t, entry.ID, report.EntryID)
 				}
 			})
 		}
@@ -4594,11 +4805,14 @@ func TestVerifyTagEntryNonCommitTargets(t *testing.T) {
 					entry := rsl.NewReferenceEntry(tagRefName, tagID)
 					entry.ID = common.CreateTestRSLReferenceEntryCommit(t, repo, entry, gpgKeyBytes)
 
-					err := verifyTagEntry(testCtx, newStorer(repo), policy, currentAttestations, entry)
+					report, err := verifyTagEntry(testCtx, newStorer(repo), policy, currentAttestations, entry)
 					if test.wantErr != nil {
 						assert.ErrorIs(t, err, test.wantErr)
+						assert.Nil(t, report)
 					} else {
 						assert.NoError(t, err)
+						assert.Equal(t, policy.policyID, report.PolicyID)
+						assert.Equal(t, entry.ID, report.EntryID)
 					}
 				})
 			}

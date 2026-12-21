@@ -107,7 +107,10 @@ func Clone(ctx context.Context, remoteURL, dir, initialBranch string, expectedRo
 		}
 	}
 	slog.Debug("Verifying HEAD...")
-	return repository, repository.VerifyRef(ctx, head)
+	if _, err := repository.VerifyRef(ctx, head); err != nil {
+		return nil, removeCloneDir(dir, errors.Join(ErrCloningRepository, err))
+	}
+	return repository, nil
 }
 
 // removeCloneDir removes the cloned directory so that a retry is not refused
