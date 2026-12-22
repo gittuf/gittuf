@@ -73,7 +73,9 @@ func TestValidate(t *testing.T) {
 	assert.ErrorIs(t, err, authorizations.ErrInvalidAuthorization)
 
 	t.Run("mismatched subject target tree ID", func(t *testing.T) {
-		authorization := createTestEnvelope(t, testRef, testID, testAnotherID)
+		authorization := createTestEnvelope(t, testRef, testID, testID, func(statement *ita.Statement) {
+			statement.Subject[0].Digest[digestGitTreeKey] = testAnotherID
+		})
 
 		err := Validate(authorization, testRef, testID, testID)
 		assert.ErrorIs(t, err, authorizations.ErrInvalidAuthorization)

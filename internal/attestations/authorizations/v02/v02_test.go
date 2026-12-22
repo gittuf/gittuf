@@ -141,7 +141,9 @@ func TestValidate(t *testing.T) {
 	t.Run("mismatched commit subject digest", func(t *testing.T) {
 		testRef := "refs/heads/main"
 		testID := gitinterface.ZeroHash.String()
-		authorization := createTestEnvelope(t, testRef, testID, "another-id", false)
+		authorization := createTestEnvelope(t, testRef, testID, testID, false, func(statement *ita.Statement) {
+			statement.Subject[0].Digest[digestGitTreeKey] = "another-id"
+		})
 
 		err := Validate(authorization, testRef, testID, testID)
 		assert.ErrorIs(t, err, authorizations.ErrInvalidAuthorization)
@@ -150,7 +152,9 @@ func TestValidate(t *testing.T) {
 	t.Run("mismatched tag subject digest", func(t *testing.T) {
 		testRef := "refs/tags/v1"
 		testID := gitinterface.ZeroHash.String()
-		authorization := createTestEnvelope(t, testRef, testID, "another-id", true)
+		authorization := createTestEnvelope(t, testRef, testID, testID, true, func(statement *ita.Statement) {
+			statement.Subject[0].Digest[digestGitCommitKey] = "another-id"
+		})
 
 		err := Validate(authorization, testRef, testID, testID)
 		assert.ErrorIs(t, err, authorizations.ErrInvalidAuthorization)
