@@ -116,7 +116,7 @@ pre-push hook (see `gittuf add-hooks -h` for more information about adding the
 hook and [#220] for planned gittuf and Git command compatibility).
 
 ```bash
-echo "Hello, world!" > README.md
+echo 'Hello, world!' > README.md
 git add . && git commit -q -S -m "Initial commit"
 gittuf rsl record main --local-only
 ```
