@@ -258,7 +258,8 @@ func LoadSignerFromGitConfig(repo *Repository) (sslibdsse.SignerVerifier, error)
 
 // expandUserPath replaces a leading "~" in the path with the current user's
 // home directory. Git does this for the SSH key path in user.signingKey, so a
-// value like "~/.ssh/id_ed25519.pub" must work here too.
+// value like "~/.ssh/id_ed25519.pub" must work here too. The "~user/" form is
+// not supported and such a path is returned unchanged.
 func expandUserPath(path string) (string, error) {
 	if path != "~" && !strings.HasPrefix(path, "~/") {
 		return path, nil
