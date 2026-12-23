@@ -47,6 +47,18 @@ func TestLoadSigner(t *testing.T) {
 		assert.Nil(t, err)
 	}
 
+	t.Run("ssh key path starts with ~", func(t *testing.T) {
+		homeDir := setTestHomeDir(t)
+		require.NoError(t, os.WriteFile(filepath.Join(homeDir, ".ssh", "key"), artifacts.SSHRSAPrivate, 0o600))
+
+		signer, err := LoadSigner(nil, "~/.ssh/key")
+		require.NoError(t, err)
+
+		sshSigner, ok := signer.(*ssh.Signer)
+		require.True(t, ok)
+		assert.Equal(t, filepath.Join(homeDir, ".ssh", "key"), sshSigner.Path)
+	})
+
 	// Test passthrough to LoadSignerFromGitConfig
 
 	// Prevent developer Git config from leaking through
