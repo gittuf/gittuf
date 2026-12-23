@@ -5,11 +5,14 @@ package profile
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/pprof"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func cleanupProfiling() {
@@ -47,12 +50,13 @@ func TestProfiling(t *testing.T) {
 
 		err = StartProfiling(cpuFile2, memFile)
 		assert.Error(t, err)
+		require.NoError(t, os.Remove(cpuFile2))
 
 		_ = StopProfiling()
 		cleanupProfiling()
 	})
 
-	t.Run("invalid memory profile path", func(t *testing.T) {
+	t.Run("invalid memory profile path cleans up cpu profiler", func(t *testing.T) {
 		cleanupProfiling()
 
 		tmpDir := t.TempDir()
@@ -60,8 +64,14 @@ func TestProfiling(t *testing.T) {
 
 		err := StartProfiling(cpuFile, "/nonexistent/directory/mem.pprof")
 		assert.Error(t, err)
+		assert.Empty(t, stopProfilingQueue)
 
-		_ = StopProfiling()
+		// Verify CPU profiling was stopped so a subsequent StartProfiling succeeds
+		// without requiring callers to invoke StopProfiling after a failed start.
+		validCPU := filepath.Join(tmpDir, "cpu-valid.pprof")
+		validMem := filepath.Join(tmpDir, "mem-valid.pprof")
+		require.NoError(t, StartProfiling(validCPU, validMem))
+		assert.NoError(t, StopProfiling())
 		cleanupProfiling()
 	})
 
@@ -132,6 +142,16 @@ func TestProfiling(t *testing.T) {
 
 		assert.FileExists(t, cpuFile)
 		assert.FileExists(t, memFile)
+
+		if runtime.GOOS != "windows" {
+			cpuInfo, err := os.Stat(cpuFile)
+			require.NoError(t, err)
+			assert.Equal(t, os.FileMode(0o600), cpuInfo.Mode().Perm())
+
+			memInfo, err := os.Stat(memFile)
+			require.NoError(t, err)
+			assert.Equal(t, os.FileMode(0o600), memInfo.Mode().Perm())
+		}
 
 		cleanupProfiling()
 	})
