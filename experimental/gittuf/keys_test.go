@@ -435,6 +435,15 @@ func TestExpandUserPath(t *testing.T) {
 			assert.Equal(t, test.expected, path)
 		})
 	}
+
+	t.Run("HOME and USERPROFILE differ", func(t *testing.T) {
+		// Git uses HOME, also on Windows
+		t.Setenv("USERPROFILE", t.TempDir())
+
+		path, err := expandUserPath("~/.ssh/key.pub")
+		require.NoError(t, err)
+		assert.Equal(t, filepath.Join(homeDir, ".ssh", "key.pub"), path)
+	})
 }
 
 // setTestHomeDir points the home directory at a new temporary directory that
