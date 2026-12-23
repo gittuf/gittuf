@@ -264,9 +264,15 @@ func expandUserPath(path string) (string, error) {
 		return path, nil
 	}
 
-	homeDir, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("unable to expand '~' in signing key path: %w", err)
+	// Git uses HOME on every platform, including Windows, so check it first.
+	// os.UserHomeDir reads USERPROFILE on Windows instead.
+	homeDir := os.Getenv("HOME")
+	if homeDir == "" {
+		var err error
+		homeDir, err = os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("unable to expand '~' in signing key path: %w", err)
+		}
 	}
 
 	return filepath.Join(homeDir, path[1:]), nil
