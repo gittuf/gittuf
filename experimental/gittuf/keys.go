@@ -179,7 +179,12 @@ func LoadSigner(repo *Repository, key string) (sslibdsse.SignerVerifier, error) 
 
 		return sigstore.NewSigner(opts...), nil
 	default:
-		return ssh.NewSignerFromFile(key)
+		// The shell doesn't expand ~ in a flag like --signing-key=~/key
+		keyPath, err := expandUserPath(key)
+		if err != nil {
+			return nil, err
+		}
+		return ssh.NewSignerFromFile(keyPath)
 	}
 }
 
