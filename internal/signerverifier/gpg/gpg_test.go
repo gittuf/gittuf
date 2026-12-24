@@ -80,6 +80,24 @@ func TestGPG(t *testing.T) {
 	}
 }
 
+func TestSignReportsGPGStderr(t *testing.T) {
+	// Only the public half of the key is imported, so gpg can export it and the
+	// signer is built the usual way, but there is no secret key to sign with.
+	SetupTestGPGHomeDir(t, artifacts.GPGKey2Public)
+
+	pubKey, err := LoadGPGKeyFromBytes(artifacts.GPGKey2Public)
+	require.NoError(t, err)
+
+	signer, err := NewSignerFromKeyID(pubKey.KeyID)
+	require.NoError(t, err)
+
+	_, err = signer.Sign(t.Context(), []byte("DATA"))
+	require.Error(t, err)
+
+	// Check the error reported on stderr. GPG changes the messages output based on locale, so we just check for [GNUPG:] here.
+	assert.ErrorContains(t, err, "[GNUPG:]")
+}
+
 func TestVerifyExpiration(t *testing.T) {
 	t.Parallel()
 
