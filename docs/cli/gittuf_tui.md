@@ -4,7 +4,7 @@ Start the TUI for gittuf
 
 ### Synopsis
 
-The 'tui' command starts a terminal-based interface to view and manage gittuf policy metadata. It is used to inspect or modify policy files interactively. A signing key must be provided to enable write operations; without one the TUI runs in read-only mode. Changes made in the TUI are staged immediately and require running 'gittuf policy apply' to take effect.
+The 'tui' command starts a terminal-based interface to view and manage gittuf policy metadata. It is used to inspect or modify policy files interactively. A signing key can be provided with --signing-key or loaded from Git's user.signingkey configuration to enable write operations. If no key can be loaded, the TUI runs in read-only mode. Changes made in the TUI are staged immediately and require running 'gittuf policy apply' to take effect.
 
 ```
 gittuf tui [flags]
@@ -16,7 +16,7 @@ gittuf tui [flags]
   -h, --help[=true|false]        help for tui
       --policy-name string       name of policy file to make changes to (default "targets")
       --read-only[=true|false]   interact with the TUI in read-only mode
-  -k, --signing-key string       signing key to use to sign policy metadata (path to SSH key, "gpg:<fingerprint>" for GPG, "fulcio:" for Sigstore)
+  -k, --signing-key string       signing key to use to sign policy metadata (overrides Git's user.signingkey; path to SSH key, "gpg:<fingerprint>" for GPG, "fulcio:" for Sigstore)
       --target-ref string        specify which policy ref should be inspected (default "policy")
 ```
 
