@@ -737,8 +737,13 @@ func (s *State) Verify(ctx context.Context) error {
 				return err
 			}
 
+			upstreamReferenceUpdaterEntry, isReferenceUpdaterEntry := upstreamEntry.(rsl.ReferenceUpdaterEntry)
+			if !isReferenceUpdaterEntry {
+				return fmt.Errorf("%w, upstream entry '%s' for controller '%s' is not a reference updater entry", ErrControllerMetadataNotVerified, upstreamEntryID.String(), controllerName)
+			}
+
 			// LoadState does full verification up until the requested entry
-			if _, err := LoadState(ctx, controllerRepository, upstreamEntry.(rsl.ReferenceUpdaterEntry), policyopts.WithInitialRootPrincipals(controllerRepositoryDetail.GetInitialRootPrincipals())); err != nil {
+			if _, err := LoadState(ctx, controllerRepository, upstreamReferenceUpdaterEntry, policyopts.WithInitialRootPrincipals(controllerRepositoryDetail.GetInitialRootPrincipals())); err != nil {
 				return fmt.Errorf("%w, unable to verify root of trust for controller '%s': %w", ErrControllerMetadataNotVerified, controllerName, err)
 			}
 
