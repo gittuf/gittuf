@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/gittuf/gittuf/pkg/gitstore"
+	"github.com/go-git/go-git/v6/plumbing"
 )
 
 const (
@@ -102,8 +103,10 @@ func (r *Repository) AbsoluteReference(target string) (string, error) {
 			// not symbolic ref
 			return target, nil
 		}
-		// symbolic ref such as .git/HEAD
-		return r.GetSymbolicReferenceTarget(target)
+		if plumbing.ReferenceName(target).IsRoot() {
+			// symbolic ref such as .git/HEAD
+			return r.GetSymbolicReferenceTarget(target)
+		}
 	}
 
 	// We may have a ref that isn't available locally but is still ref-prefixed.

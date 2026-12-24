@@ -5,6 +5,8 @@ package gitinterface
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 
 	artifacts "github.com/gittuf/gittuf/internal/testartifacts"
@@ -459,6 +461,20 @@ func TestAbsoluteReference(t *testing.T) {
 	err = repo.SetSymbolicReference("refs/remotes/origin/HEAD", "refs/remotes/origin/main")
 	require.Nil(t, err)
 
+	// These share their names with a file and a directory in GIT_DIR
+	err = repo.SetReference("refs/heads/config", commitID)
+	require.Nil(t, err)
+
+	err = repo.SetReference("refs/tags/logs", commitID)
+	require.Nil(t, err)
+
+	// COMMIT_EDITMSG has root ref syntax but isn't a ref
+	err = os.WriteFile(filepath.Join(repo.GetGitDir(), "COMMIT_EDITMSG"), []byte("Initial commit\n"), 0o600)
+	require.Nil(t, err)
+
+	err = repo.SetReference("refs/heads/COMMIT_EDITMSG", commitID)
+	require.Nil(t, err)
+
 	t.Run("symbolic ref HEAD", func(t *testing.T) {
 		ref, err := repo.AbsoluteReference("HEAD")
 		assert.Nil(t, err)
@@ -501,8 +517,31 @@ func TestAbsoluteReference(t *testing.T) {
 		assert.Equal(t, "refs/remotes/origin/HEAD", ref)
 	})
 
+	t.Run("branch with the same name as a file in GIT_DIR", func(t *testing.T) {
+		ref, err := repo.AbsoluteReference("config")
+		assert.Nil(t, err)
+		assert.Equal(t, "refs/heads/config", ref)
+	})
+
+	t.Run("tag with the same name as a directory in GIT_DIR", func(t *testing.T) {
+		ref, err := repo.AbsoluteReference("logs")
+		assert.Nil(t, err)
+		assert.Equal(t, "refs/tags/logs", ref)
+	})
+
+	t.Run("branch with the same name as an uppercase file in GIT_DIR", func(t *testing.T) {
+		ref, err := repo.AbsoluteReference("COMMIT_EDITMSG")
+		assert.Nil(t, err)
+		assert.Equal(t, "refs/heads/COMMIT_EDITMSG", ref)
+	})
+
 	t.Run("non-existent ref", func(t *testing.T) {
 		_, err := repo.AbsoluteReference("nonexistent")
+		assert.ErrorIs(t, err, ErrReferenceNotFound)
+	})
+
+	t.Run("non-existent ref with the same name as a directory in GIT_DIR", func(t *testing.T) {
+		_, err := repo.AbsoluteReference("objects")
 		assert.ErrorIs(t, err, ErrReferenceNotFound)
 	})
 }
