@@ -31,6 +31,7 @@ the gittuf/community repository.
 | 5 | [Principals, not Keys](/docs/gaps/5/README.md) | No | No |
 | 6 | [Code Review Tool Attestations](/docs/gaps/6/README.md) | No | No |
 | 7 | [Application-Defined Custom Fields](/docs/gaps/7/README.md) | Yes | No |
+| TBD | [Bulk Reference Entries in the RSL](/docs/gaps/bulk-reference-entries/README.md) | No | No |
 
 ## GAP Format
 
