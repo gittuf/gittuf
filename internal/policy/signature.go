@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/gittuf/gittuf/internal/common/set"
@@ -21,6 +22,7 @@ import (
 	"github.com/gittuf/gittuf/internal/tuf"
 	"github.com/gittuf/gittuf/pkg/githash"
 	"github.com/gittuf/gittuf/pkg/gitstore"
+	"github.com/secure-systems-lab/go-securesystemslib/signerverifier"
 )
 
 type SignatureVerifier struct {
@@ -48,13 +50,65 @@ func (v *SignatureVerifier) TrustedPrincipalIDs() *set.Set[string] {
 	return principalIDs
 }
 
+// valid reports whether v can be met at all. A rule whose principals are all
+// undefined leaves v with none.
+func (v *SignatureVerifier) valid() bool {
+	return v.threshold >= 1 && len(v.principals) >= 1
+}
+
+// metBy returns the principals in used that v trusts, and whether they meet v's
+// threshold.
+func (v *SignatureVerifier) metBy(used *set.Set[string]) (*set.Set[string], bool) {
+	trusted := v.TrustedPrincipalIDs().Intersection(used)
+	return trusted, trusted.Len() >= v.threshold
+}
+
+// countable returns the principals in principalIDs that v trusts and that
+// could sign. A principal with no keys never verifies, so it is left out.
+//
+// So is any principal that shares a key with another principal v trusts, even
+// one outside principalIDs. Verify credits a signature to the first trusted
+// principal holding the key, so a signature made with a shared key may count
+// for someone else. Verify skips only the shared key and still tries the
+// principal's other keys. countable has no signatures to tell which key a
+// principal would sign with, so it excludes the principal outright. This can
+// undercount but never overcounts, provided every key is usable. Key material
+// is not checked, so a principal holding only unusable keys is still counted.
+func (v *SignatureVerifier) countable(principalIDs *set.Set[string]) *set.Set[string] {
+	keyHolders := map[string]int{}
+	for _, principal := range v.principals {
+		for _, key := range principal.Keys() {
+			keyHolders[key.KeyID]++
+		}
+	}
+
+	counted := set.NewSet[string]()
+	for _, principal := range v.principals {
+		if !principalIDs.Has(principal.ID()) {
+			continue
+		}
+
+		keys := principal.Keys()
+		if len(keys) == 0 {
+			continue
+		}
+		if slices.ContainsFunc(keys, func(key *signerverifier.SSLibKey) bool { return keyHolders[key.KeyID] > 1 }) {
+			continue
+		}
+
+		counted.Add(principal.ID())
+	}
+
+	return counted
+}
+
 // Verify is used to check for a threshold of signatures using the verifier. The
 // threshold of signatures may be met using a combination of at most one Git
 // signature and signatures embedded in a DSSE envelope. Verify does not inspect
 // the envelope's payload, but instead only verifies the signatures. The caller
 // must ensure the validity of the envelope's contents.
 func (v *SignatureVerifier) Verify(ctx context.Context, gitObjectID githash.Hash, env *sslibdsse.Envelope) (*set.Set[string], error) {
-	if v.threshold < 1 || len(v.principals) < 1 {
+	if !v.valid() {
 		return nil, ErrInvalidVerifier
 	}
 
