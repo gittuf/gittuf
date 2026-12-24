@@ -1,6 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 
-GIT_VERSION ?= $(shell git describe --tags --always --dirty)
+ifeq ($(OS),Windows_NT)
+  DEVNULL := nul
+else
+  DEVNULL := /dev/null
+endif
+
+# Fall back to "devel" when git describe fails, e.g. in a source tarball without .git.
+GIT_VERSION ?= $(or $(shell git describe --tags --always --dirty 2>$(DEVNULL)),devel)
 
 LDFLAGS=-buildid= -X github.com/gittuf/gittuf/internal/version.gitVersion=$(GIT_VERSION)
 
