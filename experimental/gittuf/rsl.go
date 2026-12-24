@@ -296,16 +296,14 @@ func (r *Repository) ReconcileLocalRSLWithRemote(ctx context.Context, remoteName
 
 	// Load status of the local RSL for comparison
 	localRefState, err := r.r.GetReference(rsl.Ref)
-	if err != nil && !errors.Is(err, gitinterface.ErrReferenceNotFound) {
-		return err
-	}
+	if err != nil {
+		if !errors.Is(err, gitinterface.ErrReferenceNotFound) {
+			return err
+		}
 
-	// Check if local RSL doesn't exist yet (e.g., in a fresh clone) and exit
-	// appropriately
-	if errors.Is(err, gitinterface.ErrReferenceNotFound) || localRefState.IsZero() {
-		// Local RSL has not been populated but remote RSL exists. The remote
-		// RSL's objects were already fetched into the tracker ref above, so
-		// we set the local RSL to match the remote RSL.
+		// Local RSL doesn't exist yet (e.g., in a fresh clone) but remote RSL
+		// exists. The remote RSL's objects were already fetched into the
+		// tracker ref above, so we set the local RSL to match the remote RSL.
 		slog.Debug("Local RSL has not been initialized but remote RSL exists, setting local RSL to match remote RSL...")
 		if err := r.r.SetReference(rsl.Ref, remoteRefState); err != nil {
 			return fmt.Errorf("unable to update local RSL: %w", err)
