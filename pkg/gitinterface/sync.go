@@ -19,12 +19,16 @@ type FetchOptions struct {
 
 type FetchOption func(*FetchOptions)
 
+// WithFetchDepth limits a fetch to the specified number of commits from the
+// tip of each fetched ref, like `git fetch --depth`. A depth of 0 applies no
+// limit.
 func WithFetchDepth(depth int) FetchOption {
 	return func(o *FetchOptions) {
 		o.Depth = depth
 	}
 }
 
+// PushRefSpec pushes the specified refspecs to the remote.
 func (r *Repository) PushRefSpec(remoteName string, refSpecs []string) error {
 	args := []string{"push", remoteName}
 	args = append(args, refSpecs...)
@@ -37,6 +41,8 @@ func (r *Repository) PushRefSpec(remoteName string, refSpecs []string) error {
 	return nil
 }
 
+// Push pushes each of the specified refs to the ref of the same name on the
+// remote.
 func (r *Repository) Push(remoteName string, refs []string) error {
 	refSpecs := make([]string, 0, len(refs))
 	for _, ref := range refs {
@@ -50,6 +56,7 @@ func (r *Repository) Push(remoteName string, refs []string) error {
 	return r.PushRefSpec(remoteName, refSpecs)
 }
 
+// FetchRefSpec fetches the specified refspecs from the remote.
 func (r *Repository) FetchRefSpec(remoteName string, refSpecs []string, opts ...FetchOption) error {
 	options := &FetchOptions{}
 	for _, fn := range opts {
@@ -73,6 +80,13 @@ func (r *Repository) FetchRefSpec(remoteName string, refSpecs []string, opts ...
 	return nil
 }
 
+// Fetch fetches each of the specified refs from the remote and writes them to
+// the local ref of the same name. If the remote's configured fetch refspec
+// also maps a ref to a remote-tracking ref (for example, `main` to
+// `refs/remotes/origin/main`), Git updates that remote-tracking ref as well.
+// When fastForwardOnly is false, the local refs are force updated to match the
+// remote. Tags, if they exist, are not overwritten and an error is returned
+// instead.
 func (r *Repository) Fetch(remoteName string, refs []string, fastForwardOnly bool, opts ...FetchOption) error {
 	refSpecs := make([]string, 0, len(refs))
 	for _, ref := range refs {
@@ -86,6 +100,8 @@ func (r *Repository) Fetch(remoteName string, refs []string, fastForwardOnly boo
 	return r.FetchRefSpec(remoteName, refSpecs, opts...)
 }
 
+// FetchObject fetches the object with the specified Git ID from the remote,
+// along with any objects reachable from it that are missing locally.
 func (r *Repository) FetchObject(remoteName string, objectID Hash) error {
 	args := []string{"fetch", remoteName, objectID.String()}
 	_, err := r.executor(args...).executeString()
@@ -96,6 +112,10 @@ func (r *Repository) FetchObject(remoteName string, objectID Hash) error {
 	return nil
 }
 
+// CloneAndFetchRepository clones the repository at remoteURL into dir and then
+// fetches the specified refs from it, writing them to local refs of the same
+// name (see Fetch). If initialBranch is set, it is passed to
+// `git clone --branch`. If bare is true, a bare clone is created.
 func CloneAndFetchRepository(remoteURL, dir, initialBranch string, refs []string, bare bool) (*Repository, error) {
 	if dir == "" {
 		return nil, fmt.Errorf("target directory must be specified")
@@ -135,6 +155,8 @@ func CloneAndFetchRepository(remoteURL, dir, initialBranch string, refs []string
 	return repo, repo.Fetch(DefaultRemoteName, refs, true)
 }
 
+// CreateRemote adds a remote with the specified name and URL to the
+// repository's configuration.
 func (r *Repository) CreateRemote(remoteName, remoteURL string) error {
 	_, err := r.executor("remote", "add", remoteName, remoteURL).executeString()
 	if err != nil {
