@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/gittuf/gittuf/experimental/gittuf"
+	"github.com/gittuf/gittuf/internal/cmd"
 	"github.com/gittuf/gittuf/internal/dev"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -82,4 +83,36 @@ func TestNew(t *testing.T) {
 	assert.NotNil(t, cmd.PersistentFlags().Lookup("no-color"))
 	assert.NotNil(t, cmd.PersistentFlags().Lookup("verbose"))
 	assert.NotNil(t, cmd.PersistentFlags().Lookup("profile"))
+}
+
+func TestGroupCommandSkipsStartup(t *testing.T) {
+	// Both the go-git backend check and --profile live in PersistentPreRunE,
+	// which a command that only groups others should not get to.
+	t.Setenv(gittuf.StorerBackendEnvKey, string(gittuf.StorerBackendGoGit))
+	t.Setenv(dev.DevModeKey, "")
+	t.Chdir(t.TempDir())
+
+	_, _, _, err := cmd.ExecuteCommandC(New(), "policy", "--profile")
+	assert.NoError(t, err)
+
+	_, _, _, err = cmd.ExecuteCommandC(New(), "policy", "nosuch", "--profile")
+	assert.ErrorContains(t, err, `unknown command "nosuch" for "gittuf policy"`)
+
+	assert.NoFileExists(t, "cpu.prof")
+	assert.NoFileExists(t, "memory.prof")
+}
+
+func TestGroupCommandUnknownSubcommandOutput(t *testing.T) {
+	// A typo in a subcommand should print the same as a typo on the root.
+	_, _, stdErr, err := cmd.ExecuteCommandC(New(), "polcy")
+	assert.Error(t, err)
+	assert.Equal(t, "Error: unknown command \"polcy\" for \"gittuf\"\n\nDid you mean this?\n\tpolicy\n\nRun 'gittuf --help' for usage.\n", stdErr.String())
+
+	_, _, stdErr, err = cmd.ExecuteCommandC(New(), "policy", "remot")
+	assert.Error(t, err)
+	assert.Equal(t, "Error: unknown command \"remot\" for \"gittuf policy\"\n\nDid you mean this?\n\tremote\n\nRun 'gittuf policy --help' for usage.\n", stdErr.String())
+
+	_, _, stdErr, err = cmd.ExecuteCommandC(New(), "policy", "nosuch")
+	assert.Error(t, err)
+	assert.Equal(t, "Error: unknown command \"nosuch\" for \"gittuf policy\"\nRun 'gittuf policy --help' for usage.\n", stdErr.String())
 }
