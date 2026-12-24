@@ -160,6 +160,10 @@ func (s *Storer) GetCommitInfo(commitID githash.Hash) (gitstore.CommitInfo, erro
 		return gitstore.CommitInfo{}, fmt.Errorf("unable to read commit '%s': %w", commitID.String(), err)
 	}
 
+	if err := gitstore.ValidateCommitMessage(string(commit.Encoding), commit.Message); err != nil {
+		return gitstore.CommitInfo{}, fmt.Errorf("invalid commit '%s': %w", commitID.String(), err)
+	}
+
 	treeID, err := fromGoGit(commit.TreeHash)
 	if err != nil {
 		return gitstore.CommitInfo{}, fmt.Errorf("invalid tree ID '%s' for commit '%s': %w", commit.TreeHash.String(), commitID.String(), err)
