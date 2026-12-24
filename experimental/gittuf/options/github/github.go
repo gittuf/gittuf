@@ -6,6 +6,7 @@ package github
 import (
 	"context"
 	"os"
+	"strings"
 )
 
 const (
@@ -46,7 +47,7 @@ func WithGitHubTokenSource(tokenSource TokenSource) Option {
 // on-premises GitHub Enterprise Server.
 func WithGitHubBaseURL(baseURL string) Option {
 	return func(o *Options) {
-		o.GitHubBaseURL = baseURL
+		o.GitHubBaseURL = strings.TrimSuffix(baseURL, "/")
 	}
 }
 
