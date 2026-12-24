@@ -243,12 +243,7 @@ func (t *TargetsMetadata) RemoveRule(ruleName string) error {
 
 // GetPrincipals returns all the principals in the rule file.
 func (t *TargetsMetadata) GetPrincipals() map[string]tuf.Principal {
-	principals := map[string]tuf.Principal{}
-	for id, principal := range t.Delegations.Principals {
-		principals[id] = principal
-	}
-
-	return principals
+	return t.Delegations.Principals
 }
 
 // GetRules returns all the rules in the metadata.
