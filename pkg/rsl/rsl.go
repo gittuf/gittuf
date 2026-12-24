@@ -302,11 +302,8 @@ func (a *AnnotationEntry) Commit(storer gitstore.Storer, sign bool) error {
 		return fmt.Errorf("%w: annotation must refer to at least one entry", ErrInvalidRSLEntry)
 	}
 
-	// Check if referred entries exist in the RSL namespace.
-	for _, id := range a.RSLEntryIDs {
-		if _, err := GetEntry(storer, id); err != nil {
-			return err
-		}
+	if err := checkEntriesExistInRSL(storer, a.RSLEntryIDs); err != nil {
+		return err
 	}
 
 	if err := a.setEntryNumber(storer); err != nil {
@@ -334,11 +331,8 @@ func (a *AnnotationEntry) CommitUsingSpecificKey(storer gitstore.Storer, signing
 		return fmt.Errorf("%w: annotation must refer to at least one entry", ErrInvalidRSLEntry)
 	}
 
-	// Check if referred entries exist in the RSL namespace.
-	for _, id := range a.RSLEntryIDs {
-		if _, err := GetEntry(storer, id); err != nil {
-			return err
-		}
+	if err := checkEntriesExistInRSL(storer, a.RSLEntryIDs); err != nil {
+		return err
 	}
 
 	if err := a.setEntryNumber(storer); err != nil {
@@ -439,11 +433,8 @@ func (a *AnnotationEntry) CommitWithoutNumber(storer gitstore.Storer) error {
 		return fmt.Errorf("%w: annotation must refer to at least one entry", ErrInvalidRSLEntry)
 	}
 
-	// Check if referred entries exist in the RSL namespace.
-	for _, id := range a.RSLEntryIDs {
-		if _, err := GetEntry(storer, id); err != nil {
-			return err
-		}
+	if err := checkEntriesExistInRSL(storer, a.RSLEntryIDs); err != nil {
+		return err
 	}
 
 	message, err := a.createCommitMessage(false)
@@ -725,6 +716,34 @@ func GetNonGittufParentReferenceUpdaterEntryForEntry(storer gitstore.Storer, ent
 	annotations := filterAnnotationsForRelevantAnnotations(allAnnotations, targetEntry.GetID())
 
 	return targetEntry, annotations, nil
+}
+
+// checkEntriesExistInRSL returns ErrRSLEntryNotFound if any of the specified
+// entry IDs is not reachable from the tip of the local RSL.
+func checkEntriesExistInRSL(storer gitstore.Storer, entryIDs []githash.Hash) error {
+	rslTip, err := storer.GetReference(Ref)
+	if err != nil {
+		if errors.Is(err, ErrReferenceNotFound) {
+			return ErrRSLEntryNotFound
+		}
+		return err
+	}
+
+	for _, id := range entryIDs {
+		inRSL, err := storer.KnowsCommit(rslTip, id)
+		if err != nil {
+			return errors.Join(ErrRSLEntryNotFound, err)
+		}
+		if !inRSL {
+			return fmt.Errorf("%w: '%s' is not an entry in the RSL", ErrRSLEntryNotFound, id.String())
+		}
+
+		if _, err := GetEntry(storer, id); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // GetLatestEntry returns the latest entry available locally in the RSL.
