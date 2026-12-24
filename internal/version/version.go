@@ -16,6 +16,11 @@ func GetVersion() string {
 	}
 
 	if buildInfo.Main.Version == "(devel)" || buildInfo.Main.Version == "" {
+		if gitVersion == "" {
+			// gitVersion is empty when the build sets it from a failed
+			// `git describe`, e.g. when building from a source archive.
+			return "devel"
+		}
 		return gitVersion
 	}
 
