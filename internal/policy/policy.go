@@ -52,6 +52,7 @@ var (
 	ErrDanglingDelegationMetadata    = errors.New("unreachable targets metadata found")
 	ErrPolicyNotFound                = errors.New("cannot find policy")
 	ErrInvalidPolicy                 = errors.New("invalid policy state (is policy reference out of sync with corresponding RSL entry?)")
+	ErrInvalidPolicyStaging          = errors.New("invalid policy staging state (is policy-staging reference out of sync with corresponding RSL entry?)")
 	ErrNotAncestor                   = errors.New("cannot apply changes since policy is not an ancestor of the policy staging")
 	ErrControllerMetadataNotFound    = errors.New("requested controller repository metadata not found")
 	ErrControllerMetadataNotVerified = errors.New("unable to verify controller repository metadata")
@@ -981,7 +982,7 @@ func ReconcileStaging(repo gitstore.Storer, signCommit bool) error {
 	policyStagingTip, err := repo.GetReference(PolicyStagingRef)
 	if err != nil {
 		if !errors.Is(err, gitinterface.ErrReferenceNotFound) {
-			return fmt.Errorf("failed to get policy staging reference %s: %w", PolicyRef, err)
+			return fmt.Errorf("failed to get policy staging reference %s: %w", PolicyStagingRef, err)
 		}
 		referenceFound = false
 	}
@@ -1003,12 +1004,12 @@ func ReconcileStaging(repo gitstore.Storer, signCommit bool) error {
 	case referenceFound && entryFound:
 		if !policyStagingEntry.GetTargetID().Equal(policyStagingTip) {
 			slog.Debug("policy-staging entry at tip does not match targetID in RSL entry, aborting.")
-			return ErrInvalidPolicy
+			return ErrInvalidPolicyStaging
 		}
 		stagingFound = true
 	case (referenceFound && !entryFound) || (!referenceFound && entryFound):
 		slog.Debug("Only one of policy-staging entry and RSL entry found, aborting.")
-		return ErrInvalidPolicy
+		return ErrInvalidPolicyStaging
 	default:
 		slog.Debug("No prior policy-staging entry found")
 		// Nothing to check or return here
