@@ -56,8 +56,16 @@ If you are using gittuf on an existing repository, please note that gittuf
 currently does not make any claims about the contents of the repository before
 gittuf was set up. This means that all contents of the repository are assumed to
 be trusted, and only changes after gittuf initialization will be scrutinized
-according to the policy. To use gittuf on an existing repository, skip to
-[Initialize gittuf].
+according to the policy. To use gittuf on an existing repository, first
+configure Git in that repository to sign commits using the developer key, then
+skip to [Initialize gittuf]. If your repository is not in the
+`gittuf-get-started` directory, replace `../keys/` with the path to the keys
+you created above.
+
+```bash
+git config --local gpg.format ssh
+git config --local user.signingkey ../keys/developer
+```
 
 If you would like to use gittuf on a new repository, simply initialize the
 repository and gittuf's root of trust metadata using the key.
@@ -141,8 +149,8 @@ If you prefer to manually synchronize references, Git can be used to keep
 gittuf's references updated.
 
 ```sh
-git push <remote> refs/gittuf/*
-git fetch <remote> refs/gittuf/*:refs/gittuf/*
+git push <remote> 'refs/gittuf/*'
+git fetch <remote> 'refs/gittuf/*:refs/gittuf/*'
 ```
 
 ## Verify gittuf itself
