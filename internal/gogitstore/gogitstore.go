@@ -392,6 +392,12 @@ func (s *Storer) GetTagTarget(tagID githash.Hash) (githash.Hash, error) {
 	// Check the stored type before decoding, so a tag that fails to decode is
 	// an error rather than its own target. Like Git, reject a tag whose type
 	// header does not match the object it points to.
+	//
+	// A tag cannot contain its own hash, so a cycle exists only when objects
+	// are stored under IDs that do not match their contents. Git rejects such
+	// objects with a hash mismatch, so verify each fetched object's hash to
+	// match the git CLI store. There is no depth limit beyond that:
+	// rev-parse <id>^{} peels arbitrarily long chains.
 	claimedType := plumbing.AnyObject
 	for {
 		target, err := fromGoGit(id)
@@ -405,6 +411,9 @@ func (s *Storer) GetTagTarget(tagID githash.Hash) (githash.Hash, error) {
 		if !s.isEmptyTree(target) {
 			obj, err = repo.Storer.EncodedObject(plumbing.AnyObject, id)
 			if err != nil {
+				return s.ZeroHash(), fmt.Errorf("unable to resolve tag's target ID: %w", err)
+			}
+			if err := verifyObject(id, obj); err != nil {
 				return s.ZeroHash(), fmt.Errorf("unable to resolve tag's target ID: %w", err)
 			}
 			objType = obj.Type()
@@ -425,6 +434,24 @@ func (s *Storer) GetTagTarget(tagID githash.Hash) (githash.Hash, error) {
 		id = tag.Target
 		claimedType = tag.TargetType
 	}
+}
+
+func verifyObject(id plumbing.Hash, obj plumbing.EncodedObject) error {
+	reader, err := obj.Reader()
+	if err != nil {
+		return err
+	}
+	defer reader.Close() //nolint:errcheck
+
+	hasher := plumbing.NewHasher(id.Format(), obj.Type(), obj.Size())
+	if _, err := io.Copy(hasher, reader); err != nil {
+		return err
+	}
+
+	if got := hasher.Sum(); got.String() != id.String() {
+		return fmt.Errorf("hash mismatch for object '%s'", id.String())
+	}
+	return nil
 }
 
 // GetObjectSignature is already go-git in gitinterface. Overriding it reuses
