@@ -173,7 +173,99 @@ func TestSignatureVerifier(t *testing.T) {
 
 		_, err := verifier.Verify(testCtx, test.gitObjectID, test.attestation)
 		if test.expectedError == nil {
-			assert.Nil(t, err, fmt.Sprintf("unexpected error in test '%s'", name))
+			assert.NoError(t, err, fmt.Sprintf("unexpected error in test '%s'", name))
+		} else {
+			assert.ErrorIs(t, err, test.expectedError, fmt.Sprintf("incorrect error received in test '%s'", name))
+		}
+	}
+}
+
+func TestSignatureVerifierPQC(t *testing.T) {
+	t.Parallel()
+	common.CheckPQCSupport(t)
+
+	tmpDir := t.TempDir()
+	repo := gitinterface.CreateTestGitRepository(t, tmpDir, false)
+
+	gpgKeyR, err := gpg.LoadGPGKeyFromBytes(gpgPubKeyBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gpgKey := tufv01.NewKeyFromSSLibKey(gpgKeyR)
+
+	rootPQCSigner := setupSSHKeysForSigning(t, rootPQCKeyBytes, rootPQCPubKeyBytes)
+	rootPQCPubKey := tufv01.NewKeyFromSSLibKey(ssh.NewKeyFromBytes(t, rootPQCPubKeyBytes))
+
+	targetsSigner := setupSSHKeysForSigning(t, targets1KeyBytes, targets1PubKeyBytes)
+	targetsPubKeyR := targetsSigner.MetadataKey()
+	targetsPubKey := tufv01.NewKeyFromSSLibKey(targetsPubKeyR)
+
+	commitIDs := common.AddNTestCommitsToSpecifiedRef(t, repo, "refs/heads/main", 1, gpgKeyBytes)
+	commitID := commitIDs[0]
+
+	commitIDs = common.AddNTestCommitsToSpecifiedRef(t, repo, "refs/heads/main", 1, rootPQCKeyBytes)
+	pqcCommitID := commitIDs[0]
+
+	pqcAttestation, err := dsse.CreateEnvelope(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pqcAttestation, err = dsse.SignEnvelope(testCtx, pqcAttestation, rootPQCSigner)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tests := map[string]struct {
+		principals  []tuf.Principal
+		threshold   int
+		gitObjectID githash.Hash
+		attestation *sslibdsse.Envelope
+
+		expectedError error
+	}{
+		"PQC, commit, no attestation, valid key, threshold 1": {
+			principals:  []tuf.Principal{rootPQCPubKey},
+			threshold:   1,
+			gitObjectID: pqcCommitID,
+		},
+		"PQC, commit, no attestation, valid key, threshold 2": {
+			principals:    []tuf.Principal{rootPQCPubKey, gpgKey},
+			threshold:     2,
+			gitObjectID:   pqcCommitID,
+			expectedError: ErrVerifierConditionsUnmet,
+		},
+		"PQC, commit, attestation, valid key, threshold 1": {
+			principals:  []tuf.Principal{rootPQCPubKey},
+			threshold:   1,
+			gitObjectID: pqcCommitID,
+			attestation: pqcAttestation,
+		},
+		"PQC, commit, attestation, valid keys, threshold 2": {
+			principals:  []tuf.Principal{rootPQCPubKey, gpgKey},
+			threshold:   2,
+			gitObjectID: commitID,
+			attestation: pqcAttestation,
+		},
+		"PQC, commit, attestation, valid keys, threshold 3": {
+			principals:    []tuf.Principal{rootPQCPubKey, gpgKey, targetsPubKey},
+			threshold:     3,
+			gitObjectID:   commitID,
+			attestation:   pqcAttestation,
+			expectedError: ErrVerifierConditionsUnmet,
+		},
+	}
+
+	for name, test := range tests {
+		verifier := &SignatureVerifier{
+			repository: repo,
+			name:       "test-verifier",
+			principals: test.principals,
+			threshold:  test.threshold,
+		}
+
+		_, err := verifier.Verify(testCtx, test.gitObjectID, test.attestation)
+		if test.expectedError == nil {
+			assert.NoError(t, err, fmt.Sprintf("unexpected error in test '%s'", name))
 		} else {
 			assert.ErrorIs(t, err, test.expectedError, fmt.Sprintf("incorrect error received in test '%s'", name))
 		}

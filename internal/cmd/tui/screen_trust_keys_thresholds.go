@@ -318,6 +318,10 @@ func (s *trustKeysThresholdsScreen) actionLabel() string {
 }
 
 func (s *trustKeysThresholdsScreen) renderFormScreen(m *model, formTitle string, breadcrumb string) string {
+	if dialog := renderPopupDialog(*m); dialog != "" {
+		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, dialog)
+	}
+
 	var b strings.Builder
 	b.WriteString(titleStyle.Render(formTitle))
 	b.WriteString("\n\n")

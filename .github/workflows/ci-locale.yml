@@ -32,7 +32,10 @@ jobs:
         go-version: ${{ matrix.go-version }}
         cache: true
     - name: Test
-      run: go test -timeout 20m ./...
+      run: |
+        eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+        brew install openssh
+        go test -timeout 20m ./...
       env:
         LANG: "fr_FR.UTF-8"
         LANGUAGE: "fr_FR:fr"

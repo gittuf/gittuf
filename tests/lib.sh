@@ -7,13 +7,13 @@ init_git_repo(){
     mkdir {keys,repo}
 
     cd keys
-    ssh-keygen -q -t ecdsa -N "" -f root
-    ssh-keygen -q -t ecdsa -N "" -f targets
-    ssh-keygen -q -t ecdsa -N "" -f unauthorized
+    ssh-keygen -q -t mldsa44-ed25519 -N "" -f root
+    ssh-keygen -q -t mldsa44-ed25519 -N "" -f targets
+    ssh-keygen -q -t mldsa44-ed25519 -N "" -f unauthorized
 
     local NUM_USRS=${1:-1}
     for ((i=1; i<=NUM_USRS; i++)); do
-        ssh-keygen -q -t ecdsa -N "" -f "authorized$i"
+        ssh-keygen -q -t mldsa44-ed25519 -N "" -f "authorized$i"
     done
 
     cd ../repo
@@ -65,12 +65,20 @@ assert_fails(){
     local MSG=$1 WANT=$2
     shift 2
     RAN=$((RAN+1))
-    if { "$@" 2>&1 || true; } | grep -Eq -- "$WANT"; then
+    local OUTPUT STATUS=0
+    OUTPUT=$("$@" 2>&1) || STATUS=$?
+
+    if [ "$STATUS" -eq 0 ]; then
+        FAIL=$((FAIL+1))
+        echo "FAIL: Test failed $MSG (command exited successfully)"
+        echo "$OUTPUT"
+    elif ! grep -Eq -- "$WANT" <<< "$OUTPUT"; then
+        FAIL=$((FAIL+1))
+        echo "FAIL: Test failed $MSG (output did not match /$WANT/)"
+        echo "$OUTPUT"
+    else
         PASS=$((PASS+1))
         echo "PASS: Test passed $MSG"
-    else
-        FAIL=$((FAIL+1))
-        echo "FAIL: Test failed $MSG (expected failure matching /$WANT/)"
     fi
 }
 

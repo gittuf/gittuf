@@ -1163,6 +1163,9 @@ func (s *State) HasTargetsRole(roleName string) bool {
 }
 
 func (s *State) HasRuleName(name string) bool {
+	if s.ruleNames == nil {
+		return false
+	}
 	return s.ruleNames.Has(name)
 }
 

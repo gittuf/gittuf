@@ -10,8 +10,20 @@ permissions:
   contents: read
 jobs:
   demo:
-    name: Run demo
+    name: Run ${{ matrix.demo.name }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        demo:
+          - name: gittuf demo
+            script: run-demo.py
+          - name: multi-repo demo
+            script: run-multi-repo-demo.py
+          - name: recovery demo
+            script: run-recovery-demo.py
+          - name: signatures demo
+            script: run-signatures-demo.py
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -32,5 +44,6 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.14'
-      - name: Run demo script
-        run: python run-demo.py --no-prompt
+      - name: Run demo
+        run: |
+          python3 ${{ matrix.demo.script }} --no-prompt

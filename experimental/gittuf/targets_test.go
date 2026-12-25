@@ -6,9 +6,12 @@ package gittuf
 import (
 	"testing"
 
+	"github.com/gittuf/gittuf/internal/common"
 	"github.com/gittuf/gittuf/internal/common/set"
 	"github.com/gittuf/gittuf/internal/policy"
+	"github.com/gittuf/gittuf/internal/signerverifier/dsse"
 	"github.com/gittuf/gittuf/internal/signerverifier/gpg"
+	sslibdsse "github.com/gittuf/gittuf/internal/third_party/go-securesystemslib/dsse"
 	"github.com/gittuf/gittuf/internal/tuf"
 	tufv01 "github.com/gittuf/gittuf/internal/tuf/v01"
 	tufv02 "github.com/gittuf/gittuf/internal/tuf/v02"
@@ -36,7 +39,7 @@ func TestInitializeTargets(t *testing.T) {
 		}
 
 		err := r.StagePolicy(testCtx, "", true, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 		if err != nil {
@@ -44,7 +47,7 @@ func TestInitializeTargets(t *testing.T) {
 		}
 
 		targetsMetadata, err := state.GetTargetsMetadata(policy.TargetsRoleName, false)
-		assert.Nil(t, err)
+		assert.NoError(t, err)
 		assert.Contains(t, targetsMetadata.GetRules(), tufv02.AllowRule())
 	})
 
@@ -73,6 +76,49 @@ func TestInitializeTargets(t *testing.T) {
 		err = nr.InitializeTargets(testCtx, targetsSigner, policy.TargetsRoleName, true)
 		assert.ErrorIs(t, err, gitinterface.ErrSigningKeyNotSpecified)
 	})
+
+	t.Run("pqc", func(t *testing.T) {
+		common.CheckPQCSupport(t)
+
+		targetsPQCSigner := setupSSHKeysForSigning(t, rootPQCKeyBytes, rootPQCPubKeyBytes)
+		targetsPQCKey := tufv01.NewKeyFromSSLibKey(targetsPQCSigner.MetadataKey())
+
+		t.Run("successful initialization with PQC key", func(t *testing.T) {
+			// The helper also runs InitializeTargets for this test
+			r := createTestRepositoryWithRoot(t, "")
+
+			if err := r.AddTopLevelTargetsKey(testCtx, rootSigner, targetsPQCKey, false); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := r.InitializeTargets(testCtx, targetsPQCSigner, policy.TargetsRoleName, false); err != nil {
+				t.Fatal(err)
+			}
+
+			err := r.StagePolicy(testCtx, "", true, false)
+			require.NoError(t, err)
+
+			state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			rootMetadata, err := state.GetRootMetadata(false)
+			require.NoError(t, err)
+
+			assert.True(t, getPrimaryRuleFilePrincipalIDs(t, rootMetadata).Has(targetsPQCKey.KeyID))
+			require.Len(t, state.Metadata.TargetsEnvelope.Signatures, 1)
+			assert.Equal(t, targetsPQCKey.KeyID, state.Metadata.TargetsEnvelope.Signatures[0].KeyID)
+
+			_, err = dsse.VerifyEnvelope(testCtx, state.Metadata.TargetsEnvelope, []sslibdsse.Verifier{targetsPQCSigner}, 1)
+			assert.NoError(t, err)
+			assert.NoError(t, state.Verify(testCtx))
+
+			targetsMetadata, err := state.GetTargetsMetadata(policy.TargetsRoleName, false)
+			assert.NoError(t, err)
+			assert.Contains(t, targetsMetadata.GetRules(), tufv02.AllowRule())
+		})
+	})
 }
 
 func TestAddDelegation(t *testing.T) {
@@ -98,7 +144,7 @@ func TestAddDelegation(t *testing.T) {
 		}
 
 		targetsMetadata, err := state.GetTargetsMetadata(policy.TargetsRoleName, false)
-		assert.Nil(t, err)
+		assert.NoError(t, err)
 		assert.Equal(t, 1, len(targetsMetadata.GetPrincipals()))
 		assert.Equal(t, 2, len(targetsMetadata.GetRules()))
 		assert.Contains(t, targetsMetadata.GetRules(), tufv02.AllowRule())
@@ -108,10 +154,10 @@ func TestAddDelegation(t *testing.T) {
 		}
 
 		err = r.AddDelegation(testCtx, targetsSigner, policy.TargetsRoleName, ruleName, []string{targetsPubKey.KeyID}, rulePatterns, 1, false)
-		assert.Nil(t, err)
+		assert.NoError(t, err)
 
 		err = r.StagePolicy(testCtx, "", true, false)
-		require.Nil(t, err)
+		require.NoError(t, err)
 
 		state, err = policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 		if err != nil {
@@ -119,7 +165,7 @@ func TestAddDelegation(t *testing.T) {
 		}
 
 		targetsMetadata, err = state.GetTargetsMetadata(policy.TargetsRoleName, false)
-		assert.Nil(t, err)
+		assert.NoError(t, err)
 		assert.Contains(t, targetsMetadata.GetPrincipals(), targetsPubKey.ID())
 		assert.Contains(t, targetsMetadata.GetPrincipals(), gpgKey.KeyID)
 		assert.Equal(t, 2, len(targetsMetadata.GetPrincipals()))
@@ -138,6 +184,13 @@ func TestAddDelegation(t *testing.T) {
 
 		err := r.AddDelegation(testCtx, targetsSigner, policy.TargetsRoleName, policy.RootRoleName, nil, nil, 1, false)
 		assert.ErrorIs(t, err, ErrInvalidPolicyName)
+	})
+
+	t.Run("targets role not initialized", func(t *testing.T) {
+		r := createTestRepositoryWithRoot(t, "")
+
+		err := r.AddDelegation(testCtx, targetsSigner, policy.TargetsRoleName, "test-rule", []string{"some-principal"}, []string{"git:refs/heads/main"}, 1, false)
+		assert.ErrorIs(t, err, policy.ErrMetadataNotFound)
 	})
 
 	t.Run("miscellaneous error checking", func(t *testing.T) {
@@ -173,10 +226,10 @@ func TestUpdateDelegation(t *testing.T) {
 	}
 
 	err = r.UpdateDelegation(testCtx, targetsSigner, policy.TargetsRoleName, "protect-main", []string{gpgKey.KeyID, targetsKey.KeyID}, []string{"git:refs/heads/main"}, 1, false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	err = r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 	if err != nil {
@@ -195,6 +248,21 @@ func TestUpdateDelegation(t *testing.T) {
 		Terminating: false,
 		Role:        tufv02.Role{PrincipalIDs: set.NewSetFromItems(gpgKey.KeyID, targetsKey.KeyID), Threshold: 1},
 	})
+
+	// Setting the same delegation again should be a no-op
+	policyTip, err := r.r.GetReference(policy.PolicyStagingRef)
+	require.NoError(t, err)
+
+	err = r.UpdateDelegation(testCtx, targetsSigner, policy.TargetsRoleName, "protect-main", []string{gpgKey.KeyID, targetsKey.KeyID}, []string{"git:refs/heads/main"}, 1, false)
+	require.NoError(t, err)
+
+	currentPolicyTip, err := r.r.GetReference(policy.PolicyStagingRef)
+	require.NoError(t, err)
+	assert.Equal(t, policyTip, currentPolicyTip)
+
+	// Updating the gittuf allow rule should be rejected
+	err = r.UpdateDelegation(testCtx, targetsSigner, policy.TargetsRoleName, tuf.AllowRuleName, []string{targetsKey.KeyID}, []string{"*"}, 1, false)
+	assert.ErrorIs(t, err, tuf.ErrCannotManipulateRulesWithGittufPrefix)
 
 	t.Run("miscellaneous error checking", func(t *testing.T) {
 		tempDir := t.TempDir()
@@ -238,7 +306,7 @@ func TestReorderDelegations(t *testing.T) {
 	}
 
 	err = r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 	if err != nil {
@@ -256,6 +324,17 @@ func TestReorderDelegations(t *testing.T) {
 	expectedFinalOrder := append([]string{}, newOrder...)
 	expectedFinalOrder = append(expectedFinalOrder, tuf.AllowRuleName)
 	assert.Equal(t, expectedFinalOrder, finalOrder)
+
+	// Reordering with the same order again should be a no-op
+	policyTip, err := r.r.GetReference(policy.PolicyStagingRef)
+	require.NoError(t, err)
+
+	err = r.ReorderDelegations(testCtx, targetsSigner, policy.TargetsRoleName, newOrder, false)
+	require.NoError(t, err)
+
+	currentPolicyTip, err := r.r.GetReference(policy.PolicyStagingRef)
+	require.NoError(t, err)
+	assert.Equal(t, policyTip, currentPolicyTip)
 
 	t.Run("miscellaneous error checking", func(t *testing.T) {
 		tempDir := t.TempDir()
@@ -288,10 +367,10 @@ func TestRemoveDelegation(t *testing.T) {
 	}
 
 	err := r.AddDelegation(testCtx, targetsSigner, policy.TargetsRoleName, ruleName, []string{targetsPubKey.KeyID}, rulePatterns, 1, false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	err = r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 	if err != nil {
@@ -299,7 +378,7 @@ func TestRemoveDelegation(t *testing.T) {
 	}
 
 	targetsMetadata, err := state.GetTargetsMetadata(policy.TargetsRoleName, false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 	assert.Contains(t, targetsMetadata.GetPrincipals(), targetsPubKey.ID())
 	assert.Equal(t, 3, len(targetsMetadata.GetRules()))
 	assert.Contains(t, targetsMetadata.GetRules(), &tufv02.Delegation{
@@ -311,10 +390,10 @@ func TestRemoveDelegation(t *testing.T) {
 	assert.Contains(t, targetsMetadata.GetRules(), tufv02.AllowRule())
 
 	err = r.RemoveDelegation(testCtx, targetsSigner, policy.TargetsRoleName, ruleName, false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	err = r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	state, err = policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 	if err != nil {
@@ -322,7 +401,7 @@ func TestRemoveDelegation(t *testing.T) {
 	}
 
 	targetsMetadata, err = state.GetTargetsMetadata(policy.TargetsRoleName, false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 	assert.Contains(t, targetsMetadata.GetPrincipals(), targetsPubKey.ID())
 	assert.Equal(t, 2, len(targetsMetadata.GetRules()))
 	assert.Contains(t, targetsMetadata.GetRules(), tufv02.AllowRule())
@@ -363,15 +442,15 @@ func TestAddPrincipalToTargets(t *testing.T) {
 	}
 
 	targetsMetadata, err := state.GetTargetsMetadata(policy.TargetsRoleName, false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 	assert.Contains(t, targetsMetadata.GetPrincipals(), gpgKey.KeyID)
 	assert.Equal(t, 1, len(targetsMetadata.GetPrincipals()))
 
 	err = r.AddPrincipalToTargets(testCtx, targetsSigner, policy.TargetsRoleName, authorizedKeysBytes, false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	err = r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	state, err = policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 	if err != nil {
@@ -379,7 +458,7 @@ func TestAddPrincipalToTargets(t *testing.T) {
 	}
 
 	targetsMetadata, err = state.GetTargetsMetadata(policy.TargetsRoleName, false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 	assert.Equal(t, 2, len(targetsMetadata.GetPrincipals()))
 
 	t.Run("miscellaneous error checking", func(t *testing.T) {
@@ -417,16 +496,16 @@ func TestUpdatePrincipalInTargets(t *testing.T) {
 	}
 
 	err = r.AddPrincipalToTargets(testCtx, targetsSigner, policy.TargetsRoleName, []tuf.Principal{person}, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 	err = r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 	if err != nil {
 		t.Fatal(err)
 	}
 	targetsMetadata, err := state.GetTargetsMetadata(policy.TargetsRoleName, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	require.Equal(t, targetsMetadata.GetPrincipals()["jane.doe"], person)
 	require.Equal(t, 2, len(targetsMetadata.GetPrincipals()))
@@ -439,16 +518,16 @@ func TestUpdatePrincipalInTargets(t *testing.T) {
 	}
 
 	err = r.UpdatePrincipalInTargets(testCtx, targetsSigner, policy.TargetsRoleName, person, false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 	err = r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	state, err = policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 	if err != nil {
 		t.Fatal(err)
 	}
 	targetsMetadata, err = state.GetTargetsMetadata(policy.TargetsRoleName, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	assert.Equal(t, targetsMetadata.GetPrincipals()["jane.doe"], person)
 	assert.Equal(t, 2, len(targetsMetadata.GetPrincipals()))
@@ -484,10 +563,10 @@ func TestRemovePrincipalFromTargets(t *testing.T) {
 	authorizedKeysBytes := []tuf.Principal{targetsPubKey, gpgKey}
 
 	err = r.AddPrincipalToTargets(testCtx, targetsSigner, policy.TargetsRoleName, authorizedKeysBytes, false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	err = r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 	if err != nil {
@@ -495,14 +574,14 @@ func TestRemovePrincipalFromTargets(t *testing.T) {
 	}
 
 	targetsMetadata, err := state.GetTargetsMetadata(policy.TargetsRoleName, false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 	assert.Equal(t, 2, len(targetsMetadata.GetPrincipals()))
 
 	err = r.RemovePrincipalFromTargets(testCtx, targetsSigner, policy.TargetsRoleName, targetsPubKey.ID(), false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	err = r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	state, err = policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 	if err != nil {
@@ -510,7 +589,7 @@ func TestRemovePrincipalFromTargets(t *testing.T) {
 	}
 
 	targetsMetadata, err = state.GetTargetsMetadata(policy.TargetsRoleName, false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 	assert.Equal(t, 1, len(targetsMetadata.GetPrincipals()))
 	assert.Contains(t, targetsMetadata.GetPrincipals(), gpgKey.KeyID)
 
@@ -543,10 +622,10 @@ func TestSignTargets(t *testing.T) {
 
 	// Add signature to targets
 	err := r.SignTargets(testCtx, rootSigner, policy.TargetsRoleName, false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	err = r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 	if err != nil {
@@ -575,18 +654,18 @@ func TestIncrementTargetsVersion(t *testing.T) {
 	r := createTestRepositoryWithPolicy(t, "")
 
 	state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyRef)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	oldTargetsMetadata, err := state.GetTargetsMetadata(policy.TargetsRoleName, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	targetsSigner := setupSSHKeysForSigning(t, targetsKeyBytes, targetsPubKeyBytes)
 
 	err = r.IncrementTargetsVersion(testCtx, targetsSigner, policy.TargetsRoleName, false)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	err = r.StagePolicy(testCtx, "", true, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	state, err = policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef)
 	if err != nil {
@@ -594,7 +673,7 @@ func TestIncrementTargetsVersion(t *testing.T) {
 	}
 
 	newTargetsMetadata, err := state.GetTargetsMetadata(policy.TargetsRoleName, false)
-	require.Nil(t, err)
+	require.NoError(t, err)
 
 	assert.Equal(t, oldTargetsMetadata.GetVersion()+1, newTargetsMetadata.GetVersion())
 
