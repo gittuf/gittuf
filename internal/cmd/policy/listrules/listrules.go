@@ -80,11 +80,11 @@ func (o *options) Run(cmd *cobra.Command, _ []string) error {
 			}
 		}
 
-		if _, err := fmt.Fprintln(stdOut, strings.Repeat("    ", curRule.Depth+1)+"Authorized keys:"); err != nil {
+		if _, err := fmt.Fprintln(stdOut, strings.Repeat("    ", curRule.Depth+1)+"Authorized principals:"); err != nil {
 			return err
 		}
-		for _, key := range curRule.Delegation.GetPrincipalIDs().Contents() {
-			if _, err := fmt.Fprintf(stdOut, strings.Repeat("    ", curRule.Depth+2)+"%s\n", key); err != nil {
+		for _, principalID := range curRule.Delegation.GetPrincipalIDs().Contents() {
+			if _, err := fmt.Fprintf(stdOut, strings.Repeat("    ", curRule.Depth+2)+"%s\n", principalID); err != nil {
 				return err
 			}
 		}

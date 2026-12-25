@@ -17,6 +17,7 @@ import (
 	"github.com/gittuf/gittuf/internal/policy"
 	artifacts "github.com/gittuf/gittuf/internal/testartifacts"
 	"github.com/gittuf/gittuf/internal/tuf"
+	tufv02 "github.com/gittuf/gittuf/internal/tuf/v02"
 	"github.com/gittuf/gittuf/pkg/gitinterface"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -88,11 +89,16 @@ func TestListRules(t *testing.T) {
 
 		require.NoError(t, repo.InitializeTargets(t.Context(), signer, policy.TargetsRoleName, false, trustpolicyopts.WithRSLEntry()))
 
-		require.NoError(t, repo.AddPrincipalToTargets(t.Context(), signer, policy.TargetsRoleName, []tuf.Principal{newKey}, false, trustpolicyopts.WithRSLEntry()))
+		person := &tufv02.Person{
+			PersonID:   "developer",
+			PublicKeys: map[string]*tufv02.Key{newKey.ID(): newKey.(*tufv02.Key)},
+		}
+		require.NoError(t, repo.AddPrincipalToTargets(t.Context(), signer, policy.TargetsRoleName, []tuf.Principal{newKey, person}, false, trustpolicyopts.WithRSLEntry()))
 
 		require.NoError(t, repo.AddDelegation(t.Context(), signer, policy.TargetsRoleName, "protect-main", []string{newKey.ID()}, []string{"git:refs/heads/main", "file:path/to/file"}, 1, false, trustpolicyopts.WithRSLEntry()))
 
 		require.NoError(t, repo.AddDelegation(t.Context(), signer, policy.TargetsRoleName, "protect-tags", []string{newKey.ID()}, []string{"git:refs/tags/"}, 1, false, trustpolicyopts.WithRSLEntry()))
+		require.NoError(t, repo.AddDelegation(t.Context(), signer, policy.TargetsRoleName, "protect-feature", []string{person.ID()}, []string{"git:refs/heads/feature"}, 1, false, trustpolicyopts.WithRSLEntry()))
 
 		require.NoError(t, repo.ApplyPolicy(t.Context(), "", true, false))
 
@@ -101,15 +107,20 @@ func TestListRules(t *testing.T) {
 
 		out := strings.ReplaceAll(stdout.String(), "\r\n", "\n")
 		expectedProtectMain := fmt.Sprintf(
-			"Rule protect-main:\n    Paths affected:\n        file:path/to/file\n    Refs affected:\n        git:refs/heads/main\n    Authorized keys:\n        %s\n    Required valid signatures: 1",
+			"Rule protect-main:\n    Paths affected:\n        file:path/to/file\n    Refs affected:\n        git:refs/heads/main\n    Authorized principals:\n        %s\n    Required valid signatures: 1",
 			newKey.ID(),
 		)
 		expectedProtectTags := fmt.Sprintf(
-			"Rule protect-tags:\n    Refs affected:\n        git:refs/tags/\n    Authorized keys:\n        %s\n    Required valid signatures: 1",
+			"Rule protect-tags:\n    Refs affected:\n        git:refs/tags/\n    Authorized principals:\n        %s\n    Required valid signatures: 1",
 			newKey.ID(),
+		)
+		expectedProtectFeature := fmt.Sprintf(
+			"Rule protect-feature:\n    Refs affected:\n        git:refs/heads/feature\n    Authorized principals:\n        %s\n    Required valid signatures: 1",
+			person.ID(),
 		)
 		assert.Contains(t, out, expectedProtectMain)
 		assert.Contains(t, out, expectedProtectTags)
+		assert.Contains(t, out, expectedProtectFeature)
 	})
 
 	t.Run("invalid target ref", func(t *testing.T) {

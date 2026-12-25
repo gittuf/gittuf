@@ -186,6 +186,13 @@ func TestAddDelegation(t *testing.T) {
 		assert.ErrorIs(t, err, ErrInvalidPolicyName)
 	})
 
+	t.Run("targets role not initialized", func(t *testing.T) {
+		r := createTestRepositoryWithRoot(t, "")
+
+		err := r.AddDelegation(testCtx, targetsSigner, policy.TargetsRoleName, "test-rule", []string{"some-principal"}, []string{"git:refs/heads/main"}, 1, false)
+		assert.ErrorIs(t, err, policy.ErrMetadataNotFound)
+	})
+
 	t.Run("miscellaneous error checking", func(t *testing.T) {
 		tempDir := t.TempDir()
 		repo := gitinterface.CreateTestGitRepository(t, tempDir, false)
@@ -241,6 +248,21 @@ func TestUpdateDelegation(t *testing.T) {
 		Terminating: false,
 		Role:        tufv02.Role{PrincipalIDs: set.NewSetFromItems(gpgKey.KeyID, targetsKey.KeyID), Threshold: 1},
 	})
+
+	// Setting the same delegation again should be a no-op
+	policyTip, err := r.r.GetReference(policy.PolicyStagingRef)
+	require.NoError(t, err)
+
+	err = r.UpdateDelegation(testCtx, targetsSigner, policy.TargetsRoleName, "protect-main", []string{gpgKey.KeyID, targetsKey.KeyID}, []string{"git:refs/heads/main"}, 1, false)
+	require.NoError(t, err)
+
+	currentPolicyTip, err := r.r.GetReference(policy.PolicyStagingRef)
+	require.NoError(t, err)
+	assert.Equal(t, policyTip, currentPolicyTip)
+
+	// Updating the gittuf allow rule should be rejected
+	err = r.UpdateDelegation(testCtx, targetsSigner, policy.TargetsRoleName, tuf.AllowRuleName, []string{targetsKey.KeyID}, []string{"*"}, 1, false)
+	assert.ErrorIs(t, err, tuf.ErrCannotManipulateRulesWithGittufPrefix)
 
 	t.Run("miscellaneous error checking", func(t *testing.T) {
 		tempDir := t.TempDir()
@@ -302,6 +324,17 @@ func TestReorderDelegations(t *testing.T) {
 	expectedFinalOrder := append([]string{}, newOrder...)
 	expectedFinalOrder = append(expectedFinalOrder, tuf.AllowRuleName)
 	assert.Equal(t, expectedFinalOrder, finalOrder)
+
+	// Reordering with the same order again should be a no-op
+	policyTip, err := r.r.GetReference(policy.PolicyStagingRef)
+	require.NoError(t, err)
+
+	err = r.ReorderDelegations(testCtx, targetsSigner, policy.TargetsRoleName, newOrder, false)
+	require.NoError(t, err)
+
+	currentPolicyTip, err := r.r.GetReference(policy.PolicyStagingRef)
+	require.NoError(t, err)
+	assert.Equal(t, policyTip, currentPolicyTip)
 
 	t.Run("miscellaneous error checking", func(t *testing.T) {
 		tempDir := t.TempDir()
