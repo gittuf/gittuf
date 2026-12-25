@@ -187,6 +187,13 @@ func setListItems(l *list.Model, items []list.Item) {
 	if l.FilterState() == list.FilterApplied {
 		l.SetFilterText(l.FilterValue())
 	}
+	showSearchStatus(l)
+}
+
+// showSearchStatus shows the status bar while a search is applied, so the
+// search text and how many items it hides stay visible after enter.
+func showSearchStatus(l *list.Model) {
+	l.SetShowStatusBar(l.FilterState() == list.FilterApplied)
 }
 
 // activeSearchList returns the searchable list shown on the current screen, or

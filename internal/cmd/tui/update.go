@@ -176,6 +176,7 @@ func (m model) updateInternal(msg tea.Msg) (tea.Model, tea.Cmd) {
 			state := l.FilterState()
 			if state == list.Filtering || (state == list.FilterApplied && msg.String() == "esc") {
 				*l, cmd = l.Update(msg)
+				showSearchStatus(l)
 				return m, cmd
 			}
 		}
