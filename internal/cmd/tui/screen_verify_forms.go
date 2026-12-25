@@ -51,7 +51,11 @@ func (s *verifyRefScreen) View(m *model) string {
 	b.WriteString("Verify a specific reference against gittuf policies\n\n")
 	b.WriteString(s.form.View())
 	b.WriteString("\n\nPress Enter to submit.")
-	return m.renderScreen("Home › Verify › Verify Reference", b.String(), renderActionHints(m.readOnly))
+	hints := "\n" + renderStyledHelp([][2]string{
+		{"enter", "submit"},
+		{"esc", "back"},
+	})
+	return m.renderScreen("Home › Verify › Verify Reference", b.String(), hints)
 }
 
 func (s *verifyRefScreen) handleSubmit(m *model) (tea.Model, tea.Cmd) {
@@ -127,7 +131,12 @@ func (s *verifyMergeableScreen) View(m *model) string {
 	b.WriteString("Verify if a feature branch can be merged into a base branch\n\n")
 	b.WriteString(s.form.View())
 	b.WriteString("\n\nPress Tab to advance, Enter to submit.")
-	return m.renderScreen("Home › Verify › Verify Mergeability", b.String(), renderActionHints(m.readOnly))
+	hints := "\n" + renderStyledHelp([][2]string{
+		{"tab", "next field"},
+		{"enter", "submit"},
+		{"esc", "back"},
+	})
+	return m.renderScreen("Home › Verify › Verify Mergeability", b.String(), hints)
 }
 
 func (s *verifyMergeableScreen) handleSubmit(m *model) (tea.Model, tea.Cmd) {
