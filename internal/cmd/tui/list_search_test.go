@@ -89,6 +89,18 @@ func TestPolicyRulesSearch(t *testing.T) {
 		assert.Equal(t, screenPolicy, m.screen)
 	})
 
+	t.Run("applied search stays visible", func(t *testing.T) {
+		m := newSearchTestModel(t)
+		m = sendKeys(t, m, keyRunes("/"), keyRunes("d"), keyRunes("o"), keyRunes("c"), tea.KeyMsg{Type: tea.KeyEnter})
+
+		view := m.policyRulesScreen.ruleList.View()
+		assert.Contains(t, view, "“doc”")
+		assert.Contains(t, view, "2 filtered")
+
+		m = sendKeys(t, m, tea.KeyMsg{Type: tea.KeyEsc})
+		assert.False(t, m.policyRulesScreen.ruleList.ShowStatusBar())
+	})
+
 	t.Run("reorder is blocked while a search is applied", func(t *testing.T) {
 		m := newSearchTestModel(t)
 		m = sendKeys(t, m, keyRunes("/"), keyRunes("d"), keyRunes("o"), keyRunes("c"), tea.KeyMsg{Type: tea.KeyEnter})
