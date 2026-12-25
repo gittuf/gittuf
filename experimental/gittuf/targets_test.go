@@ -9,6 +9,7 @@ import (
 	"github.com/gittuf/gittuf/internal/common"
 	"github.com/gittuf/gittuf/internal/common/set"
 	"github.com/gittuf/gittuf/internal/policy"
+	policyopts "github.com/gittuf/gittuf/internal/policy/options/policy"
 	"github.com/gittuf/gittuf/internal/signerverifier/dsse"
 	"github.com/gittuf/gittuf/internal/signerverifier/gpg"
 	sslibdsse "github.com/gittuf/gittuf/internal/third_party/go-securesystemslib/dsse"
@@ -51,15 +52,50 @@ func TestInitializeTargets(t *testing.T) {
 		assert.Contains(t, targetsMetadata.GetRules(), tufv02.AllowRule())
 	})
 
-	t.Run("invalid role name", func(t *testing.T) {
+	t.Run("invalid policy names", func(t *testing.T) {
 		r := createTestRepositoryWithRoot(t, "")
 
 		if err := r.AddTopLevelTargetsKey(testCtx, rootSigner, targetsKey, false); err != nil {
 			t.Fatal(err)
 		}
 
-		err := r.InitializeTargets(testCtx, targetsSigner, policy.RootRoleName, false)
-		assert.ErrorIs(t, err, ErrInvalidPolicyName)
+		tests := map[string]struct {
+			policyName  string
+			expectedErr error
+		}{
+			"root":           {policyName: policy.RootRoleName, expectedErr: ErrInvalidPolicyName},
+			"empty":          {policyName: "", expectedErr: ErrEmptyPolicyName},
+			"forward slash":  {policyName: "team/backend", expectedErr: ErrInvalidCharacterInPolicyName},
+			"path traversal": {policyName: "../targets", expectedErr: ErrInvalidCharacterInPolicyName},
+			"backslash":      {policyName: "team\\backend", expectedErr: ErrInvalidCharacterInPolicyName},
+			"NUL character":  {policyName: "team\x00backend", expectedErr: ErrInvalidCharacterInPolicyName},
+		}
+
+		for name, test := range tests {
+			t.Run(name, func(t *testing.T) {
+				err := r.InitializeTargets(testCtx, targetsSigner, test.policyName, false)
+				assert.ErrorIs(t, err, test.expectedErr)
+			})
+		}
+	})
+
+	t.Run("valid policy names", func(t *testing.T) {
+		for _, policyName := range []string{policy.TargetsRoleName, "team-backend", "team.backend_v2"} {
+			t.Run(policyName, func(t *testing.T) {
+				r := createTestRepositoryWithRoot(t, "")
+
+				if err := r.AddTopLevelTargetsKey(testCtx, rootSigner, targetsKey, false); err != nil {
+					t.Fatal(err)
+				}
+
+				err := r.InitializeTargets(testCtx, targetsSigner, policyName, false)
+				require.NoError(t, err)
+
+				state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef, policyopts.BypassRSL())
+				require.NoError(t, err)
+				assert.True(t, state.HasTargetsRole(policyName))
+			})
+		}
 	})
 
 	t.Run("miscellaneous error checking", func(t *testing.T) {
@@ -179,11 +215,60 @@ func TestAddDelegation(t *testing.T) {
 		assert.Contains(t, targetsMetadata.GetRules(), tufv02.AllowRule())
 	})
 
-	t.Run("invalid rule name", func(t *testing.T) {
+	t.Run("invalid rule names and patterns", func(t *testing.T) {
 		r := createTestRepositoryWithPolicy(t, "")
 
-		err := r.AddDelegation(testCtx, targetsSigner, policy.TargetsRoleName, policy.RootRoleName, nil, nil, 1, false)
-		assert.ErrorIs(t, err, ErrInvalidPolicyName)
+		gpgKey, err := gpg.LoadGPGKeyFromBytes(gpgPubKeyBytes)
+		require.NoError(t, err)
+
+		policyTip, err := r.r.GetReference(policy.PolicyStagingRef)
+		require.NoError(t, err)
+
+		tests := map[string]struct {
+			ruleName     string
+			rulePatterns []string
+			expectedErr  error
+		}{
+			"root":                  {ruleName: policy.RootRoleName, rulePatterns: []string{"git:refs/heads/main"}, expectedErr: ErrInvalidPolicyName},
+			"targets":               {ruleName: policy.TargetsRoleName, rulePatterns: []string{"git:refs/heads/main"}, expectedErr: ErrReservedRuleName},
+			"empty name":            {ruleName: "", rulePatterns: []string{"git:refs/heads/main"}, expectedErr: ErrEmptyPolicyName},
+			"forward slash":         {ruleName: "team/backend", rulePatterns: []string{"git:refs/heads/main"}, expectedErr: ErrInvalidCharacterInPolicyName},
+			"backslash":             {ruleName: "team\\backend", rulePatterns: []string{"git:refs/heads/main"}, expectedErr: ErrInvalidCharacterInPolicyName},
+			"NUL character":         {ruleName: "team\x00backend", rulePatterns: []string{"git:refs/heads/main"}, expectedErr: ErrInvalidCharacterInPolicyName},
+			"empty pattern":         {ruleName: "test-rule", rulePatterns: []string{""}, expectedErr: ErrEmptyRulePattern},
+			"empty pattern in list": {ruleName: "test-rule", rulePatterns: []string{"git:refs/heads/main", ""}, expectedErr: ErrEmptyRulePattern},
+		}
+
+		for name, test := range tests {
+			t.Run(name, func(t *testing.T) {
+				err := r.AddDelegation(testCtx, targetsSigner, policy.TargetsRoleName, test.ruleName, []string{gpgKey.KeyID}, test.rulePatterns, 1, false)
+				assert.ErrorIs(t, err, test.expectedErr)
+
+				// Nothing must be written to the policy staging ref
+				currentPolicyTip, err := r.r.GetReference(policy.PolicyStagingRef)
+				require.NoError(t, err)
+				assert.Equal(t, policyTip, currentPolicyTip)
+			})
+		}
+	})
+
+	t.Run("valid rule names", func(t *testing.T) {
+		r := createTestRepositoryWithPolicy(t, "")
+
+		gpgKey, err := gpg.LoadGPGKeyFromBytes(gpgPubKeyBytes)
+		require.NoError(t, err)
+
+		ruleNames := []string{"targets-main", "team-backend", "team.backend_v2"}
+		for _, ruleName := range ruleNames {
+			err := r.AddDelegation(testCtx, targetsSigner, policy.TargetsRoleName, ruleName, []string{gpgKey.KeyID}, []string{"git:refs/heads/main"}, 1, false)
+			require.NoError(t, err)
+		}
+
+		state, err := policy.LoadCurrentState(testCtx, r.r, policy.PolicyStagingRef, policyopts.BypassRSL())
+		require.NoError(t, err)
+		for _, ruleName := range ruleNames {
+			assert.True(t, state.HasRuleName(ruleName))
+		}
 	})
 
 	t.Run("targets role not initialized", func(t *testing.T) {
@@ -204,7 +289,7 @@ func TestAddDelegation(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		err = nr.AddDelegation(testCtx, targetsSigner, policy.TargetsRoleName, "", nil, nil, 1, true)
+		err = nr.AddDelegation(testCtx, targetsSigner, policy.TargetsRoleName, "test-rule", nil, nil, 1, true)
 		assert.ErrorIs(t, err, gitinterface.ErrSigningKeyNotSpecified)
 	})
 }
@@ -263,6 +348,38 @@ func TestUpdateDelegation(t *testing.T) {
 	// Updating the gittuf allow rule should be rejected
 	err = r.UpdateDelegation(testCtx, targetsSigner, policy.TargetsRoleName, tuf.AllowRuleName, []string{targetsKey.KeyID}, []string{"*"}, 1, false)
 	assert.ErrorIs(t, err, tuf.ErrCannotManipulateRulesWithGittufPrefix)
+
+	t.Run("invalid rule names and patterns", func(t *testing.T) {
+		policyTip, err := r.r.GetReference(policy.PolicyStagingRef)
+		require.NoError(t, err)
+
+		tests := map[string]struct {
+			ruleName     string
+			rulePatterns []string
+			expectedErr  error
+		}{
+			"root":                  {ruleName: policy.RootRoleName, rulePatterns: []string{"git:refs/heads/main"}, expectedErr: ErrInvalidPolicyName},
+			"targets":               {ruleName: policy.TargetsRoleName, rulePatterns: []string{"git:refs/heads/main"}, expectedErr: ErrReservedRuleName},
+			"empty name":            {ruleName: "", rulePatterns: []string{"git:refs/heads/main"}, expectedErr: ErrEmptyPolicyName},
+			"forward slash":         {ruleName: "team/backend", rulePatterns: []string{"git:refs/heads/main"}, expectedErr: ErrInvalidCharacterInPolicyName},
+			"backslash":             {ruleName: "team\\backend", rulePatterns: []string{"git:refs/heads/main"}, expectedErr: ErrInvalidCharacterInPolicyName},
+			"NUL character":         {ruleName: "team\x00backend", rulePatterns: []string{"git:refs/heads/main"}, expectedErr: ErrInvalidCharacterInPolicyName},
+			"empty pattern":         {ruleName: "protect-main", rulePatterns: []string{""}, expectedErr: ErrEmptyRulePattern},
+			"empty pattern in list": {ruleName: "protect-main", rulePatterns: []string{"git:refs/heads/main", ""}, expectedErr: ErrEmptyRulePattern},
+		}
+
+		for name, test := range tests {
+			t.Run(name, func(t *testing.T) {
+				err := r.UpdateDelegation(testCtx, targetsSigner, policy.TargetsRoleName, test.ruleName, []string{gpgKey.KeyID}, test.rulePatterns, 1, false)
+				assert.ErrorIs(t, err, test.expectedErr)
+
+				// Nothing must be written to the policy staging ref
+				currentPolicyTip, err := r.r.GetReference(policy.PolicyStagingRef)
+				require.NoError(t, err)
+				assert.Equal(t, policyTip, currentPolicyTip)
+			})
+		}
+	})
 
 	t.Run("miscellaneous error checking", func(t *testing.T) {
 		tempDir := t.TempDir()
