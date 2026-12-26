@@ -16,7 +16,7 @@ import (
 // Worktrees are not updated.
 func (r *Repository) ResetDueToError(cause error, refName string, commitID Hash) error {
 	if err := r.SetReference(refName, commitID); err != nil {
-		return fmt.Errorf("unable to reset %s to %s, caused by following error: %w", refName, commitID.String(), cause)
+		return fmt.Errorf("unable to reset %s to %s, caused by following error: %w; failed to set reference: %w", refName, commitID.String(), cause, err)
 	}
 	return cause
 }

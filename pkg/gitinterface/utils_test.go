@@ -3,6 +3,7 @@
 package gitinterface
 
 import (
+	"os/exec"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -31,5 +32,18 @@ func TestResetDueToError(t *testing.T) {
 		err := repo.ResetDueToError(cause, "invalid ref with spaces", commitID)
 		assert.ErrorContains(t, err, "unable to reset")
 		assert.ErrorIs(t, err, cause)
+	})
+
+	t.Run("reset failure", func(t *testing.T) {
+		cause := assert.AnError
+		missingCommitID, err := NewHash("1111111111111111111111111111111111111111")
+		require.NoError(t, err)
+
+		err = repo.ResetDueToError(cause, "refs/heads/main", missingCommitID)
+		assert.ErrorContains(t, err, "unable to set Git reference")
+		assert.ErrorIs(t, err, cause)
+
+		var exitErr *exec.ExitError
+		require.ErrorAs(t, err, &exitErr)
 	})
 }
