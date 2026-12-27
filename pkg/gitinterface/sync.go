@@ -29,7 +29,7 @@ func (r *Repository) PushRefSpec(remoteName string, refSpecs []string) error {
 	args := []string{"push", remoteName}
 	args = append(args, refSpecs...)
 
-	_, err := r.executor(args...).executeString()
+	_, err := r.executor(args...).withStdErr().executeString()
 	if err != nil {
 		return fmt.Errorf("unable to push: %w", err)
 	}
@@ -65,7 +65,7 @@ func (r *Repository) FetchRefSpec(remoteName string, refSpecs []string, opts ...
 	args = append(args, remoteName)
 	args = append(args, refSpecs...)
 
-	_, err := r.executor(args...).executeString()
+	_, err := r.executor(args...).withStdErr().executeString()
 	if err != nil {
 		return fmt.Errorf("unable to fetch: %w", err)
 	}
@@ -88,7 +88,7 @@ func (r *Repository) Fetch(remoteName string, refs []string, fastForwardOnly boo
 
 func (r *Repository) FetchObject(remoteName string, objectID Hash) error {
 	args := []string{"fetch", remoteName, objectID.String()}
-	_, err := r.executor(args...).executeString()
+	_, err := r.executor(args...).withStdErr().executeString()
 	if err != nil {
 		return fmt.Errorf("unable to fetch object: %w", err)
 	}
@@ -117,9 +117,9 @@ func CloneAndFetchRepository(remoteURL, dir, initialBranch string, refs []string
 		repo.gitDirPath = path.Join(dir, ".git")
 	}
 
-	_, stdErr, err := repo.executor(args...).execute()
+	_, stdErr, err := repo.executor(args...).withStdErr().execute()
 	if err != nil {
-		return nil, fmt.Errorf("unable to clone repository: %s", stdErr)
+		return nil, fmt.Errorf("unable to clone repository: %w: %s", err, stdErr)
 	}
 
 	if err := repo.ensureNoCompatObjectFormat(); err != nil {

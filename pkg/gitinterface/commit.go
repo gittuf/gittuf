@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -45,7 +46,12 @@ func (r *Repository) Commit(treeID Hash, targetRef, message string, sign bool) (
 	now := r.clock.Now().Format(time.RFC3339)
 	env := []string{fmt.Sprintf("%s=%s", committerTimeKey, now), fmt.Sprintf("%s=%s", authorTimeKey, now)}
 
-	stdOut, err := r.executor(args...).withEnv(env...).executeString()
+	executor := r.executor(args...).withEnv(env...)
+	if sign {
+		executor.withStdIn(os.Stdin)
+	}
+
+	stdOut, err := executor.executeString()
 	if err != nil {
 		return ZeroHash, fmt.Errorf("unable to create commit: %w", err)
 	}

@@ -18,6 +18,7 @@ import (
 	"github.com/go-git/go-git/v6"
 	gogitconfig "github.com/go-git/go-git/v6/config"
 	"github.com/jonboulle/clockwork"
+	"github.com/mattn/go-isatty"
 )
 
 const (
@@ -250,6 +251,7 @@ type executor struct {
 	dir            string
 	unsetGitDir    bool
 	preserveSpaces bool
+	showStdErr     bool
 }
 
 // executor initializes a new executor instance to run a Git command with the
@@ -281,8 +283,17 @@ func (e *executor) withDir(dir string) *executor {
 }
 
 // withStdIn sets the contents of stdin to be passed in to the command.
-func (e *executor) withStdIn(stdIn *bytes.Buffer) *executor {
+func (e *executor) withStdIn(stdIn io.Reader) *executor {
 	e.stdIn = stdIn
+	return e
+}
+
+// withStdErr sends the command's stderr to the terminal, if there is one, so
+// that prompts such as SSH passphrases are visible.
+func (e *executor) withStdErr() *executor {
+	if isatty.IsTerminal(os.Stderr.Fd()) || isatty.IsCygwinTerminal(os.Stderr.Fd()) {
+		e.showStdErr = true
+	}
 	return e
 }
 
@@ -341,6 +352,10 @@ func (e *executor) execute() (io.Reader, io.Reader, error) {
 
 	cmd.Stdout = &stdOut
 	cmd.Stderr = &stdErr
+
+	if e.showStdErr {
+		cmd.Stderr = os.Stderr
+	}
 
 	if e.stdIn != nil {
 		cmd.Stdin = e.stdIn

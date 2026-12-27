@@ -304,3 +304,40 @@ func TestLoadRepositoryConcurrent(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestExecutorShowStdErr(t *testing.T) {
+	tmpDir := t.TempDir()
+	repo := CreateTestGitRepository(t, tmpDir, false)
+
+	stderrFile, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+	require.Nil(t, err)
+
+	originalStderr := os.Stderr
+	os.Stderr = stderrFile
+
+	t.Cleanup(func() {
+		os.Stderr = originalStderr
+		stderrFile.Close() //nolint:errcheck
+	})
+
+	t.Run("stderr captured by default", func(t *testing.T) {
+		executor := repo.executor("rev-parse", "--verify", "does-not-exist")
+		_, _, err := executor.execute()
+		assert.NotNil(t, err)
+
+		contents, err := os.ReadFile(stderrFile.Name())
+		assert.Nil(t, err)
+		assert.Empty(t, contents)
+	})
+
+	t.Run("stderr shown", func(t *testing.T) {
+		executor := repo.executor("rev-parse", "--verify", "does-not-exist")
+		executor.showStdErr = true
+		_, _, err := executor.execute()
+		assert.NotNil(t, err)
+
+		contents, err := os.ReadFile(stderrFile.Name())
+		assert.Nil(t, err)
+		assert.Contains(t, string(contents), "fatal:")
+	})
+}

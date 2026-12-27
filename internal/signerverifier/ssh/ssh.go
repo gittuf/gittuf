@@ -80,16 +80,30 @@ type Signer struct {
 // with the git "user.signingKey" option.
 // https://git-scm.com/docs/git-config#Documentation/git-config.txt-usersigningKey
 func (s *Signer) Sign(_ context.Context, data []byte) ([]byte, error) {
-	cmd := exec.Command("ssh-keygen", "-Y", "sign", "-n", SigNamespace, "-f", s.Path) //nolint:gosec
-
-	cmd.Stdin = bytes.NewBuffer(data)
-
-	output, err := cmd.Output()
+	tmpDir, err := os.MkdirTemp("", "gittuf-signer-*")
 	if err != nil {
+		return nil, fmt.Errorf("failed to create temporary directory: %w", err)
+	}
+
+	defer os.RemoveAll(tmpDir) //nolint:errcheck
+	dataPath := filepath.Join(tmpDir, "data")
+	if err := os.WriteFile(dataPath, data, 0o600); err != nil {
+		return nil, fmt.Errorf("failed to write data to sign: %w", err)
+	}
+
+	cmd := exec.Command("ssh-keygen", "-Y", "sign", "-n", SigNamespace, "-f", s.Path, dataPath) //nolint:gosec
+	cmd.Stdin = os.Stdin
+
+	if _, err := cmd.Output(); err != nil {
 		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
 			return nil, fmt.Errorf("failed to run command %v: %w\n%s", cmd, err, exitErr.Stderr)
 		}
 		return nil, fmt.Errorf("failed to run command %v: %w", cmd, err)
+	}
+
+	output, err := os.ReadFile(dataPath + ".sig")
+	if err != nil {
+		return nil, fmt.Errorf("failed to read signature: %w", err)
 	}
 
 	return output, nil
