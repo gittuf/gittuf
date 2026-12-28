@@ -116,6 +116,9 @@ func (r *Repository) GetObjectSignature(objectID Hash) ([]byte, []byte, error) {
 	return nil, nil, ErrNotCommitOrTag
 }
 
+// signGitObjectUsingKey signs contents using the private key in pemKeyBytes
+// and returns the armored signature. The signing method is chosen from the
+// key's PEM block type.
 func signGitObjectUsingKey(contents, pemKeyBytes []byte) (string, error) {
 	block, _ := pem.Decode(pemKeyBytes)
 	if block == nil {
@@ -135,6 +138,8 @@ func signGitObjectUsingKey(contents, pemKeyBytes []byte) (string, error) {
 	return "", ErrUnknownSigningMethod
 }
 
+// signGitObjectUsingGPGKey creates an armored, detached OpenPGP signature over
+// contents using the first key in the supplied armored keyring.
 func signGitObjectUsingGPGKey(contents, pemKeyBytes []byte) (string, error) {
 	reader := bytes.NewReader(contents)
 
@@ -151,6 +156,8 @@ func signGitObjectUsingGPGKey(contents, pemKeyBytes []byte) (string, error) {
 	return sig.String(), nil
 }
 
+// signGitObjectUsingSSHKey creates an armored SSH signature over contents as
+// Git does when signing with `gpg.format=ssh`.
 func signGitObjectUsingSSHKey(contents, pemKeyBytes []byte) (string, error) {
 	signer, err := ssh.ParsePrivateKey(pemKeyBytes)
 	if err != nil {
