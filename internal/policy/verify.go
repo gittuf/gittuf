@@ -586,8 +586,8 @@ func (v *PolicyVerifier) VerifyRelativeForRef(ctx context.Context, firstEntry, l
 		// TODO: what if the very first entry for a ref is a violation?
 
 		// gittuf requires the fix to point to a commit that is tree-same as the
-		// last good state
-		lastGoodCommitInfo, err := v.repo.GetCommitInfo(lastGoodEntry.GetTargetID())
+		// last good state (or for a tag, point to the same peeled tag target)
+		lastGoodEquivalenceID, err := getEquivalenceTargetID(v.repo, invalidEntry.GetRefName(), lastGoodEntry.GetTargetID())
 		if err != nil {
 			return err
 		}
@@ -621,13 +621,13 @@ func (v *PolicyVerifier) VerifyRelativeForRef(ctx context.Context, firstEntry, l
 				continue
 
 			case *rsl.ReferenceEntry:
-				newCommitInfo, err := v.repo.GetCommitInfo(newEntry.GetTargetID())
+				newEquivalenceID, err := getEquivalenceTargetID(v.repo, invalidEntry.GetRefName(), newEntry.GetTargetID())
 				if err != nil {
 					return err
 				}
 
-				slog.Debug("Checking if entry is tree-same with last valid state...")
-				if newCommitInfo.TreeID.Equal(lastGoodCommitInfo.TreeID) {
+				slog.Debug("Checking if entry matches last valid state...")
+				if newEquivalenceID.Equal(lastGoodEquivalenceID) {
 					// Fix found, we append the rest of the current verification set
 					// to the new entry queue
 					// But first, we must check that this fix hasn't been skipped
@@ -673,6 +673,21 @@ func (v *PolicyVerifier) VerifyRelativeForRef(ctx context.Context, firstEntry, l
 	}
 
 	return nil
+}
+
+// getEquivalenceTargetID returns the peeled target object ID for tag
+// references, or the commit tree ID for non-tag references.
+func getEquivalenceTargetID(repo gitstore.Storer, refName string, targetID githash.Hash) (githash.Hash, error) {
+	if strings.HasPrefix(refName, gitinterface.TagRefPrefix) {
+		return repo.GetTagTarget(targetID)
+	}
+
+	commitInfo, err := repo.GetCommitInfo(targetID)
+	if err != nil {
+		return nil, err
+	}
+
+	return commitInfo.TreeID, nil
 }
 
 func (v *PolicyVerifier) processPolicyEntry(ctx context.Context, entry, firstEntry rsl.ReferenceUpdaterEntry, currentPolicy *State) (*State, bool, error) {
