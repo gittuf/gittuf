@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/gittuf/gittuf/pkg/gitstore"
 	"github.com/go-git/go-git/v6/plumbing"
@@ -22,6 +23,9 @@ var ErrTagAlreadyExists = errors.New("tag already exists")
 // gittuf is not expected to be used to create tags in developer workflows,
 // though this may change with command compatibility.
 func (r *Repository) TagUsingSpecificKey(target Hash, name, message string, signingKeyPEMBytes []byte) (Hash, error) {
+	if !utf8.ValidString(message) {
+		return ZeroHash, gitstore.ErrInvalidCommitEncoding
+	}
 	userName, _, err := r.LookupConfig(gitstore.ConfigUserName)
 	if err != nil {
 		return ZeroHash, err

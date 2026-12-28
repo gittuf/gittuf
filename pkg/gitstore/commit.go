@@ -4,6 +4,9 @@
 package gitstore
 
 import (
+	"strings"
+	"unicode/utf8"
+
 	"github.com/gittuf/gittuf/pkg/githash"
 )
 
@@ -14,4 +17,18 @@ type CommitInfo struct {
 	TreeID    githash.Hash
 	ParentIDs []githash.Hash
 	Message   string
+}
+
+// ValidateCommitMessage returns ErrInvalidCommitEncoding if the commit's
+// encoding header is set to anything other than UTF-8, or if the message is
+// not valid UTF-8. An empty encoding means the object has no encoding header,
+// which is accepted. This does not convert between encodings.
+func ValidateCommitMessage(encoding, message string) error {
+	if encoding != "" && !strings.EqualFold(encoding, "UTF-8") {
+		return ErrInvalidCommitEncoding
+	}
+	if !utf8.ValidString(message) {
+		return ErrInvalidCommitEncoding
+	}
+	return nil
 }

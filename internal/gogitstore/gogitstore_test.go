@@ -12,6 +12,7 @@ import (
 	"github.com/gittuf/gittuf/internal/gogitstore"
 	"github.com/gittuf/gittuf/pkg/githash"
 	"github.com/gittuf/gittuf/pkg/gitinterface"
+	"github.com/gittuf/gittuf/pkg/gitstore"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -208,6 +209,102 @@ func TestShallowHistory(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, want, got)
 			}
+		})
+	}
+}
+
+func TestGetCommitInfoEncoding(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		header  string
+		message string
+		tz      string
+		wantErr bool
+	}{
+		// accepted
+		"no header, valid UTF-8":         {message: "café\n"},
+		"explicit UTF-8":                 {header: "encoding UTF-8\n", message: "café\n"},
+		"duplicate headers, UTF-8 first": {header: "encoding UTF-8\nencoding ISO-8859-1\n", message: "café\n"},
+
+		// rejected
+		"UTF-7, negative timezone":            {header: "encoding UTF-7\n", message: "caf+AOk-\n", tz: "-0700", wantErr: true},
+		"ISO-2022-JP escapes":                 {header: "encoding ISO-2022-JP\n", message: "\x1b$B$3$s$K$A$O\x1b(B\n", wantErr: true},
+		"UTF8 spelling":                       {header: "encoding UTF8\n", message: "café\n", wantErr: true},
+		"unsupported encoding":                {header: "encoding bogus\n", message: "café\n", wantErr: true},
+		"malformed Shift_JIS":                 {header: "encoding Shift_JIS\n", message: "\x82\n", wantErr: true},
+		"valid Shift_JIS":                     {header: "encoding Shift_JIS\n", message: "\x82\xb1\x82\xf1\n", wantErr: true},
+		"no header, invalid UTF-8":            {message: "caf\xe9\n", wantErr: true},
+		"duplicate headers, ISO-8859-1 first": {header: "encoding ISO-8859-1\nencoding UTF-8\n", message: "café\n", wantErr: true},
+	}
+
+	for _, objectFormat := range objectFormats {
+		t.Run(string(objectFormat), func(t *testing.T) {
+			t.Parallel()
+
+			binary, fast := newBackends(t, objectFormat)
+			treeID, err := binary.EmptyTree()
+			require.NoError(t, err)
+
+			for name, test := range tests {
+				t.Run(name, func(t *testing.T) {
+					tz := test.tz
+					if tz == "" {
+						tz = "+0000"
+					}
+
+					raw := "tree " + treeID.String() + "\n" +
+						"author Jane Doe <jane.doe@example.com> 0 " + tz + "\n" +
+						"committer Jane Doe <jane.doe@example.com> 0 " + tz + "\n" +
+						test.header + "\n" + test.message
+
+					id, err := githash.NewHash(git(t, binary, raw, "hash-object", "-t", "commit", "-w", "--literally", "--stdin"))
+					require.NoError(t, err)
+
+					if test.wantErr {
+						_, err = binary.GetCommitInfo(id)
+						assert.ErrorIs(t, err, gitstore.ErrInvalidCommitEncoding)
+
+						_, err = fast.GetCommitInfo(id)
+						assert.ErrorIs(t, err, gitstore.ErrInvalidCommitEncoding)
+						return
+					}
+
+					want, err := binary.GetCommitInfo(id)
+					require.NoError(t, err)
+					got, err := fast.GetCommitInfo(id)
+					require.NoError(t, err)
+
+					assert.Equal(t, want, got)
+					assert.Equal(t, "café", got.Message)
+				})
+			}
+		})
+	}
+}
+
+func TestGetCommitInfoIgnoresLogOutputEncoding(t *testing.T) {
+	t.Parallel()
+
+	for _, objectFormat := range objectFormats {
+		t.Run(string(objectFormat), func(t *testing.T) {
+			t.Parallel()
+
+			binary, fast := newBackends(t, objectFormat)
+			git(t, binary, "", "config", "i18n.logOutputEncoding", "ISO-8859-1")
+
+			treeID, err := binary.EmptyTree()
+			require.NoError(t, err)
+			id, err := binary.Commit(treeID, "refs/heads/main", "café\n", false)
+			require.NoError(t, err)
+
+			want, err := binary.GetCommitInfo(id)
+			require.NoError(t, err)
+			got, err := fast.GetCommitInfo(id)
+			require.NoError(t, err)
+
+			assert.Equal(t, want, got)
+			assert.Equal(t, "café", got.Message)
 		})
 	}
 }

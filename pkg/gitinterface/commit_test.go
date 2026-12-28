@@ -17,6 +17,7 @@ import (
 	"github.com/gittuf/gittuf/internal/signerverifier/gpg"
 	"github.com/gittuf/gittuf/internal/signerverifier/ssh"
 	artifacts "github.com/gittuf/gittuf/internal/testartifacts"
+	"github.com/gittuf/gittuf/pkg/gitstore"
 	"github.com/go-git/go-git/v6/plumbing"
 	"github.com/go-git/go-git/v6/plumbing/object"
 	"github.com/secure-systems-lab/go-securesystemslib/signerverifier"
@@ -105,6 +106,33 @@ func TestRepositoryCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	assert.Equal(t, expectedThirdCommitID, refHead.String())
+
+	_, err = repo.Commit(treeWithContentsID, refName, "caf\xe9\n", false)
+	assert.ErrorIs(t, err, gitstore.ErrInvalidCommitEncoding)
+
+	refHead, err = repo.GetReference(refName)
+	require.NoError(t, err)
+	assert.Equal(t, expectedThirdCommitID, refHead.String())
+}
+
+func TestCommitIgnoresUserCommitEncoding(t *testing.T) {
+	tempDir := t.TempDir()
+	repo := CreateTestGitRepository(t, tempDir, false)
+
+	_, err := repo.executor("config", "i18n.commitEncoding", "ISO-8859-1").executeString()
+	require.NoError(t, err)
+
+	emptyTreeID, err := NewTreeBuilder(repo).WriteTreeFromEntries(nil)
+	require.NoError(t, err)
+
+	commitID, err := repo.Commit(emptyTreeID, "refs/heads/main", "café\n", false)
+	require.NoError(t, err)
+
+	raw, err := repo.executor("cat-file", "commit", commitID.String()).executeString()
+	require.NoError(t, err)
+
+	assert.NotContains(t, raw, "\nencoding ")
+	assert.Contains(t, raw, "café")
 }
 
 func TestRepositoryCommitUsingSpecificKey(t *testing.T) {
@@ -171,6 +199,22 @@ func TestRepositoryCommitUsingSpecificKey(t *testing.T) {
 		unknownKey := []byte("-----BEGIN UNKNOWN KEY-----\nYWJj\n-----END UNKNOWN KEY-----\n")
 		_, err = repo.CommitUsingSpecificKey(emptyTreeID, refName, "Initial commit\n", unknownKey)
 		assert.ErrorIs(t, err, ErrUnknownSigningMethod)
+	})
+
+	t.Run("invalid UTF-8 message", func(t *testing.T) {
+		tempDir := t.TempDir()
+		repo := CreateTestGitRepository(t, tempDir, false)
+
+		refName := "refs/heads/main"
+		treeBuilder := NewTreeBuilder(repo)
+
+		emptyTreeID, err := treeBuilder.WriteTreeFromEntries(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		_, err = repo.CommitUsingSpecificKey(emptyTreeID, refName, "caf\xe9\n", artifacts.SSHED25519Private)
+		assert.ErrorIs(t, err, gitstore.ErrInvalidCommitEncoding)
 	})
 }
 

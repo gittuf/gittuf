@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gittuf/gittuf/pkg/githash"
 	"github.com/gittuf/gittuf/pkg/gitstore"
@@ -23,6 +24,9 @@ import (
 // This function is meant only for gittuf references, and therefore it does not
 // mutate repository worktrees.
 func (r *Repository) Commit(treeID Hash, targetRef, message string, sign bool) (Hash, error) {
+	if !utf8.ValidString(message) {
+		return ZeroHash, gitstore.ErrInvalidCommitEncoding
+	}
 	currentGitID, err := r.GetReference(targetRef)
 	if err != nil {
 		if !errors.Is(err, ErrReferenceNotFound) {
@@ -30,7 +34,7 @@ func (r *Repository) Commit(treeID Hash, targetRef, message string, sign bool) (
 		}
 	}
 
-	args := []string{"commit-tree", "-m", message}
+	args := []string{"-c", "i18n.commitEncoding=UTF-8", "commit-tree", "-m", message}
 
 	if !currentGitID.IsZero() {
 		args = append(args, "-p", currentGitID.String())
@@ -63,6 +67,9 @@ func (r *Repository) Commit(treeID Hash, targetRef, message string, sign bool) (
 // developer mode. In standard workflows, Commit() must be used instead which
 // infers the signing key from the user's Git config.
 func (r *Repository) CommitUsingSpecificKey(treeID Hash, targetRef, message string, signingKeyPEMBytes []byte) (Hash, error) {
+	if !utf8.ValidString(message) {
+		return ZeroHash, gitstore.ErrInvalidCommitEncoding
+	}
 	name, _, err := r.LookupConfig(gitstore.ConfigUserName)
 	if err != nil {
 		return ZeroHash, err
@@ -139,7 +146,7 @@ func (r *Repository) CommitUsingSpecificKey(treeID Hash, targetRef, message stri
 // references. It is only meant to be used for tests, and therefore accepts
 // specific parent commit IDs.
 func (r *Repository) commitWithParents(t *testing.T, treeID Hash, parentIDs []Hash, message string, sign bool) Hash { //nolint:unparam
-	args := []string{"commit-tree", "-m", message}
+	args := []string{"-c", "i18n.commitEncoding=UTF-8", "commit-tree", "-m", message}
 
 	for _, commitID := range parentIDs {
 		args = append(args, "-p", commitID.String())
@@ -170,7 +177,7 @@ func (r *Repository) commitWithParents(t *testing.T, treeID Hash, parentIDs []Ha
 // single Git invocation. It returns an error if the requested ID is not a
 // commit.
 func (r *Repository) GetCommitInfo(commitID githash.Hash) (gitstore.CommitInfo, error) {
-	stdOut, err := r.executor("rev-list", "--no-walk", "--no-commit-header", "--format=%H%x00%T%x00%P%x00%B", commitID.String()).executeString()
+	stdOut, err := r.executor("rev-list", "--no-walk", "--no-commit-header", "--encoding=UTF-8", "--format=%H%x00%T%x00%P%x00%e%x00%B", commitID.String()).executeString()
 	if err != nil {
 		return gitstore.CommitInfo{}, fmt.Errorf("unable to read commit '%s': %w", commitID.String(), err)
 	}
@@ -179,11 +186,14 @@ func (r *Repository) GetCommitInfo(commitID githash.Hash) (gitstore.CommitInfo, 
 	// trees, and peels annotated tags to the commit they point to. The checks
 	// below reject both cases.
 	fields := strings.Split(stdOut, "\x00")
-	if len(fields) != 4 {
+	if len(fields) != 5 {
 		return gitstore.CommitInfo{}, fmt.Errorf("unexpected output reading '%s', is it a commit?", commitID.String())
 	}
 	if fields[0] != commitID.String() {
 		return gitstore.CommitInfo{}, fmt.Errorf("requested Git ID '%s' is not a commit object", commitID.String())
+	}
+	if err := gitstore.ValidateCommitMessage(fields[3], fields[4]); err != nil {
+		return gitstore.CommitInfo{}, fmt.Errorf("invalid commit '%s': %w", commitID.String(), err)
 	}
 
 	treeID, err := githash.NewHash(fields[1])
@@ -203,7 +213,7 @@ func (r *Repository) GetCommitInfo(commitID githash.Hash) (gitstore.CommitInfo, 
 	return gitstore.CommitInfo{
 		TreeID:    treeID,
 		ParentIDs: parentIDs,
-		Message:   strings.TrimSpace(fields[3]),
+		Message:   strings.TrimSpace(fields[4]),
 	}, nil
 }
 
