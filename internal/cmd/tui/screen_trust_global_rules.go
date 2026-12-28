@@ -39,7 +39,7 @@ func (s *trustGlobalRulesScreen) updateGlobalRuleList() {
 		}
 		items[i] = item{title: gr.ruleName, desc: desc}
 	}
-	s.globalRuleList.SetItems(items)
+	setListItems(&s.globalRuleList, items)
 }
 
 func (s *trustGlobalRulesScreen) initGlobalRuleInputs() {

@@ -42,7 +42,7 @@ func (s *policyRulesScreen) updateRuleList() {
 	for i, r := range s.rules {
 		items[i] = item{title: r.name, desc: fmt.Sprintf("Pattern: %s, Key: %s, Threshold: %d", r.pattern, r.key, r.threshold)}
 	}
-	s.ruleList.SetItems(items)
+	setListItems(&s.ruleList, items)
 }
 
 func (s *policyRulesScreen) initRuleInputs() {
@@ -167,7 +167,21 @@ func (s *policyRulesScreen) handleDeleteConfirm(msg tea.Msg, m *model) (tea.Mode
 	return *m, nil
 }
 
+// reorderBlocked reports whether rules can't be reordered right now. While a
+// search is applied, the list shows only the matching rules, so the selected
+// position no longer points at the same rule in s.rules.
+func (s *policyRulesScreen) reorderBlocked(m *model) bool {
+	if s.ruleList.FilterState() == list.Unfiltered {
+		return false
+	}
+	m.footer = "Clear the search (esc) to reorder rules."
+	return true
+}
+
 func (s *policyRulesScreen) handleReorderUp(m *model) (tea.Model, tea.Cmd) {
+	if s.reorderBlocked(m) {
+		return *m, nil
+	}
 	if i := s.ruleList.Index(); i > 0 {
 		s.rules[i], s.rules[i-1] = s.rules[i-1], s.rules[i]
 		if err := repoReorderRules(m.ctx, m.options, s.rules); err != nil {
@@ -181,6 +195,9 @@ func (s *policyRulesScreen) handleReorderUp(m *model) (tea.Model, tea.Cmd) {
 }
 
 func (s *policyRulesScreen) handleReorderDown(m *model) (tea.Model, tea.Cmd) {
+	if s.reorderBlocked(m) {
+		return *m, nil
+	}
 	if i := s.ruleList.Index(); i < len(s.rules)-1 {
 		s.rules[i], s.rules[i+1] = s.rules[i+1], s.rules[i]
 		if err := repoReorderRules(m.ctx, m.options, s.rules); err != nil {

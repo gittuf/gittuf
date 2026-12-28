@@ -85,7 +85,7 @@ func (s *policyPrincipalsScreen) updatePrincipalsList() {
 
 		items[i] = item{title: p.ID(), desc: desc.String()}
 	}
-	s.list.SetItems(items)
+	setListItems(&s.list, items)
 }
 
 func (f *policyPrincipalsFormScreen) initInputs(action string) {

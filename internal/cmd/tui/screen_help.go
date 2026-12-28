@@ -33,6 +33,7 @@ func (s *helpScreen) helpEntries(readOnly bool) [][2]string {
 
 	switch s.previousScreen {
 	case screenPolicyRules:
+		entries = append(entries, [2]string{"/", "Search rules"})
 		if !readOnly {
 			entries = append(entries,
 				[2]string{"a", "Add rule"},
@@ -42,6 +43,7 @@ func (s *helpScreen) helpEntries(readOnly bool) [][2]string {
 			)
 		}
 	case screenPolicyPrincipals:
+		entries = append(entries, [2]string{"/", "Search principals"})
 		if !readOnly {
 			entries = append(entries,
 				[2]string{"a", "Add principal"},
@@ -50,6 +52,7 @@ func (s *helpScreen) helpEntries(readOnly bool) [][2]string {
 			)
 		}
 	case screenTrustGlobalRules:
+		entries = append(entries, [2]string{"/", "Search global rules"})
 		if !readOnly {
 			entries = append(entries,
 				[2]string{"a", "Add global rule"},
