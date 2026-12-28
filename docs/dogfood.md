@@ -51,7 +51,7 @@ Alternatively, you can use Git as follows.
 ```bash
 git clone https://github.com/gittuf/gittuf
 cd gittuf
-git fetch origin refs/gittuf/*:refs/gittuf/*
+git fetch origin 'refs/gittuf/*:refs/gittuf/*'
 ```
 
 Next, the latest release of gittuf as well as changes to the `main` branch can
