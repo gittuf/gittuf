@@ -397,10 +397,7 @@ func (m *model) applyReadOnlyMenus() {
 // This must be called both on WindowSizeMsg and after initDoneMsg updates readOnly/signerError.
 func (m *model) resizeLists() {
 	// Width: subtract horizontal margin frame (h=4) + box padding+border (2+2=4) = 8
-	innerWidth := m.width - 8
-	if innerWidth < 0 {
-		innerWidth = 0
-	}
+	innerWidth := max(m.width-8, 0)
 
 	// Height offsets must match view.go renderScreen's boxHeight formula:
 	// boxHeight = m.height - v(2) - heightOffset_view
@@ -424,10 +421,7 @@ func (m *model) resizeLists() {
 		bottomHeight += strings.Count(errorMsg, "\n") + 1
 	}
 
-	innerHeight := m.height - 6 - bottomHeight
-	if innerHeight < 0 {
-		innerHeight = 0
-	}
+	innerHeight := max(m.height-6-bottomHeight, 0)
 
 	m.homeScreen.choiceList.SetSize(innerWidth, innerHeight)
 	m.policyScreen.policyScreenList.SetSize(innerWidth, innerHeight)
