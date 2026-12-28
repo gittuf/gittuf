@@ -2344,6 +2344,74 @@ func TestPropagationEntryCommitStorerErrors(t *testing.T) {
 	})
 }
 
+func TestAnnotationEntryCommitEntryNotInRSL(t *testing.T) {
+	// commitAll tries every way of committing an annotation and returns the
+	// errors.
+	commitAll := func(t *testing.T, repo *gitinterface.Repository, entryID githash.Hash) []error {
+		t.Helper()
+
+		return []error{
+			NewAnnotationEntry([]githash.Hash{entryID}, true, annotationMessage).Commit(repo, false),
+			NewAnnotationEntry([]githash.Hash{entryID}, true, annotationMessage).CommitUsingSpecificKey(repo, artifacts.SSHED25519Private),
+			NewAnnotationEntry([]githash.Hash{entryID}, true, annotationMessage).CommitWithoutNumber(repo),
+		}
+	}
+
+	t.Run("entry dropped from the RSL", func(t *testing.T) {
+		repo := gitinterface.CreateTestGitRepository(t, t.TempDir(), false)
+
+		require.NoError(t, NewReferenceEntry("refs/heads/main", gitinterface.ZeroHash).Commit(repo, false))
+		rslTip, err := repo.GetReference(Ref)
+		require.NoError(t, err)
+
+		// Record another entry, then move the RSL back so that the entry is
+		// no longer part of it, as happens to local-only entries that are
+		// reapplied during reconciliation
+		require.NoError(t, NewReferenceEntry("refs/heads/feature", gitinterface.ZeroHash).Commit(repo, false))
+		droppedEntryID, err := repo.GetReference(Ref)
+		require.NoError(t, err)
+		require.NoError(t, repo.SetReference(Ref, rslTip))
+
+		for _, err := range commitAll(t, repo, droppedEntryID) {
+			assert.ErrorIs(t, err, ErrRSLEntryNotFound)
+		}
+
+		// Nothing was recorded
+		currentTip, err := repo.GetReference(Ref)
+		require.NoError(t, err)
+		assert.Equal(t, rslTip, currentTip)
+	})
+
+	t.Run("commit that is not an RSL entry", func(t *testing.T) {
+		repo := gitinterface.CreateTestGitRepository(t, t.TempDir(), false)
+
+		require.NoError(t, NewReferenceEntry("refs/heads/main", gitinterface.ZeroHash).Commit(repo, false))
+
+		emptyTreeID, err := gitinterface.NewTreeBuilder(repo).WriteTreeFromEntries(nil)
+		require.NoError(t, err)
+		commitID, err := repo.Commit(emptyTreeID, "refs/heads/main", "Regular commit\n", false)
+		require.NoError(t, err)
+
+		for _, err := range commitAll(t, repo, commitID) {
+			assert.ErrorIs(t, err, ErrRSLEntryNotFound)
+			assert.NotErrorIs(t, err, ErrUnknownRSLEntryType)
+		}
+	})
+
+	t.Run("no RSL", func(t *testing.T) {
+		repo := gitinterface.CreateTestGitRepository(t, t.TempDir(), false)
+
+		emptyTreeID, err := gitinterface.NewTreeBuilder(repo).WriteTreeFromEntries(nil)
+		require.NoError(t, err)
+		commitID, err := repo.Commit(emptyTreeID, "refs/heads/main", "Regular commit\n", false)
+		require.NoError(t, err)
+
+		for _, err := range commitAll(t, repo, commitID) {
+			assert.ErrorIs(t, err, ErrRSLEntryNotFound)
+		}
+	})
+}
+
 func TestAnnotationEntryCommitStorerErrors(t *testing.T) {
 	t.Parallel()
 

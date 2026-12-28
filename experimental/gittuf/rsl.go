@@ -427,6 +427,11 @@ func (r *Repository) ReconcileLocalRSLWithRemote(ctx context.Context, remoteName
 				return fmt.Errorf("unable to reapply reference entry '%s': %w", originalEntryID.String(), err)
 			}
 		case *rsl.AnnotationEntry:
+			currentTip, err := r.r.GetReference(rsl.Ref)
+			if err != nil {
+				return fmt.Errorf("unable to get current tip of the RSL: %w", err)
+			}
+
 			rslEntryIDs := make([]githash.Hash, 0, len(entry.RSLEntryIDs))
 			for _, id := range entry.RSLEntryIDs {
 				if newID, ok := oldToNewEntryID[id.String()]; ok {
@@ -435,7 +440,23 @@ func (r *Repository) ReconcileLocalRSLWithRemote(ctx context.Context, remoteName
 					// must follow it rather than the stale ID.
 					id = newID
 				}
+
+				// Older versions of gittuf allowed annotating entries that
+				// are not in the RSL. Such an annotation has no effect, and
+				// it can no longer be committed, so we drop references to
+				// those entries instead of failing midway through
+				// reconciliation.
+				inRSL, err := r.r.KnowsCommit(currentTip, id)
+				if err != nil || !inRSL {
+					slog.Warn("Dropping annotation reference to entry not in the RSL", "annotationID", originalEntryID.String(), "entryID", id.String())
+					continue
+				}
 				rslEntryIDs = append(rslEntryIDs, id)
+			}
+
+			if len(rslEntryIDs) == 0 {
+				slog.Warn("Dropping annotation with no entries in the RSL", "annotationID", originalEntryID.String())
+				continue
 			}
 
 			if err := rsl.NewAnnotationEntry(rslEntryIDs, entry.Skip, entry.Message, rsl.WithCustomFields(entry.CustomFields)).Commit(r.r, sign); err != nil {
