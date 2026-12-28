@@ -18,20 +18,22 @@ func TestVerifyRefScreenValidation(t *testing.T) {
 	}
 
 	m := initialModel(context.Background(), o)
-	m.screen = screenVerifyRefForm
-	m.verifyRefScreen.reset()
+	updatedModel, _ := m.Update(verifyResultMsg{successMsg: "Successfully verified refs/heads/main!"})
 
-	// Initially no error message
-	if m.errorMsg != "" {
-		t.Fatalf("expected empty errorMsg, got %q", m.errorMsg)
+	enter := tea.KeyMsg{Type: tea.KeyEnter}
+	updatedModel, _ = updatedModel.Update(enter)
+	if form := updatedModel.(model); form.screen != screenVerifyRefForm {
+		t.Fatalf("expected Verify Reference form, got screen %v", form.screen)
 	}
 
-	// Submit empty form (press Enter)
-	updatedModel, _ := m.verifyRefScreen.Update(tea.KeyMsg{Type: tea.KeyEnter}, &m)
+	updatedModel, _ = updatedModel.Update(enter)
 	resModel := updatedModel.(model)
 
 	if resModel.errorMsg != "Target reference is required" {
 		t.Errorf("expected errorMsg %q, got %q", "Target reference is required", resModel.errorMsg)
+	}
+	if resModel.footer != "" {
+		t.Errorf("expected previous verification message to be cleared, got %q", resModel.footer)
 	}
 }
 

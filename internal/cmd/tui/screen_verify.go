@@ -26,6 +26,7 @@ func (s *verifyScreen) Update(msg tea.Msg, m *model) (tea.Model, tea.Cmd) {
 			if sel, ok := s.choiceList.SelectedItem().(item); ok {
 				switch sel.title {
 				case "Verify Reference":
+					m.footer = ""
 					m.screen = screenVerifyRefForm
 					m.verifyRefScreen.reset()
 				case "Verify Mergeability":
