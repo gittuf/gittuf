@@ -1187,6 +1187,86 @@ func TestSync(t *testing.T) {
 		assert.NotEqual(t, originalRSLTip, currentRSLTip)
 	})
 
+	// setupCheckedOutBehindRemote creates a remote where refName has a file
+	// changed from "one" to "two" after a non-bare local clone was made with
+	// refName checked out.
+	setupCheckedOutBehindRemote := func(t *testing.T) (*Repository, *gitinterface.Repository, *gitinterface.Repository, string) {
+		t.Helper()
+
+		tmpDir := t.TempDir()
+		remoteR := gitinterface.CreateTestGitRepository(t, tmpDir, false)
+		remoteRepo := &Repository{r: newStorer(remoteR)}
+
+		commitFile := func(contents string) {
+			blobID, err := remoteR.WriteBlob([]byte(contents))
+			require.NoError(t, err)
+			treeID, err := gitinterface.NewTreeBuilder(remoteR).WriteTreeFromEntries([]gitinterface.TreeEntry{gitinterface.NewEntryBlob("file", blobID)})
+			require.NoError(t, err)
+			_, err = remoteR.Commit(treeID, refName, "Test commit\n", false)
+			require.NoError(t, err)
+			require.NoError(t, remoteRepo.RecordRSLEntryForReference(testCtx, refName, false, rslopts.WithRecordLocalOnly()))
+		}
+
+		commitFile("one\n")
+
+		localTmpDir := t.TempDir()
+		localR, err := gitinterface.CloneAndFetchRepository(tmpDir, localTmpDir, refName, []string{rsl.Ref}, false)
+		require.NoError(t, err)
+		require.NoError(t, localR.SetGitConfig("user.name", "Jane Doe"))
+		require.NoError(t, localR.SetGitConfig("user.email", "jane.doe@example.com"))
+		// Keep file contents byte-for-byte on Windows hosts with autocrlf set
+		require.NoError(t, localR.SetGitConfig("core.autocrlf", "false"))
+		localR.RestoreWorktree(t)
+
+		commitFile("two\n")
+
+		return &Repository{r: newStorer(localR)}, localR, remoteR, localTmpDir
+	}
+
+	t.Run("local is strictly behind remote, ref is checked out", func(t *testing.T) {
+		localRepo, localR, remoteR, worktree := setupCheckedOutBehindRemote(t)
+
+		divergedRefs, err := localRepo.Sync(testCtx, remoteName, false, false)
+		assert.Nil(t, err)
+		assert.Empty(t, divergedRefs)
+
+		assertLocalAndRemoteRefsMatch(t, localR, remoteR, rsl.Ref)
+		assertLocalAndRemoteRefsMatch(t, localR, remoteR, refName)
+
+		// The worktree must match the new tip, so the next commit does not
+		// undo the upstream change
+		contents, err := os.ReadFile(filepath.Join(worktree, "file"))
+		require.NoError(t, err)
+		assert.Equal(t, "two\n", string(contents))
+		status, err := localR.Status()
+		require.NoError(t, err)
+		assert.Empty(t, status)
+	})
+
+	t.Run("local is strictly behind remote, ref is checked out with conflicting local change", func(t *testing.T) {
+		localRepo, localR, _, worktree := setupCheckedOutBehindRemote(t)
+		require.NoError(t, os.WriteFile(filepath.Join(worktree, "file"), []byte("local\n"), 0o600))
+
+		originalRSLTip, err := localR.GetReference(rsl.Ref)
+		require.NoError(t, err)
+		originalRefTip, err := localR.GetReference(refName)
+		require.NoError(t, err)
+
+		_, err = localRepo.Sync(testCtx, remoteName, false, false)
+		assert.ErrorContains(t, err, "unable to update worktree for checked out reference")
+
+		// Nothing is updated, and the local change is kept
+		currentRSLTip, err := localR.GetReference(rsl.Ref)
+		require.NoError(t, err)
+		assert.Equal(t, originalRSLTip, currentRSLTip)
+		currentRefTip, err := localR.GetReference(refName)
+		require.NoError(t, err)
+		assert.Equal(t, originalRefTip, currentRefTip)
+		contents, err := os.ReadFile(filepath.Join(worktree, "file"))
+		require.NoError(t, err)
+		assert.Equal(t, "local\n", string(contents))
+	})
+
 	t.Run("local is strictly ahead of remote with propagation entry", func(t *testing.T) {
 		propagatedRefName := "refs/heads/propagated"
 

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path"
 	"strings"
 
@@ -79,6 +80,47 @@ func (r *Repository) GetSymbolicReferenceTarget(refName string) (string, error) 
 	}
 
 	return symTarget, nil
+}
+
+// UpdateWorktreeForReference moves the index and worktree from oldTip to newTip
+// when refName is the branch checked out at HEAD, the way a fast-forward merge
+// does. Uncommitted changes are kept. If they would be overwritten, an error is
+// returned and the index and worktree are left as they were. It does nothing in
+// a bare repository, when HEAD is detached, or when another branch is checked
+// out. It does not update refName itself.
+func (r *Repository) UpdateWorktreeForReference(refName string, oldTip, newTip Hash) error {
+	if r.IsBare() {
+		return nil
+	}
+
+	head, err := r.executor("symbolic-ref", "-q", "HEAD").executeString()
+	if err != nil {
+		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok && exitErr.ExitCode() == 1 {
+			// HEAD is detached, so no branch is checked out
+			return nil
+		}
+		return fmt.Errorf("unable to resolve HEAD: %w", err)
+	}
+	if head != refName {
+		return nil
+	}
+
+	worktree := strings.TrimSuffix(r.gitDirPath, ".git") // TODO: this doesn't support detached git dir
+
+	// read-tree checks local changes using the stat info in the index, so
+	// refresh it first like git merge does. Files that really are modified
+	// are left for read-tree to report.
+	if _, err := r.executor("update-index", "-q", "--refresh").withDir(worktree).executeString(); err != nil {
+		if exitErr, ok := errors.AsType[*exec.ExitError](err); !ok || exitErr.ExitCode() != 1 {
+			return fmt.Errorf("unable to refresh index: %w", err)
+		}
+	}
+
+	if _, err := r.executor("read-tree", "-m", "-u", oldTip.String(), newTip.String()).withDir(worktree).executeString(); err != nil {
+		return fmt.Errorf("unable to update worktree for checked out reference '%s': %w", refName, err)
+	}
+
+	return nil
 }
 
 // SetSymbolicReference sets the specified symbolic reference to the specified

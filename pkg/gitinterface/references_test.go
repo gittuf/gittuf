@@ -5,6 +5,8 @@ package gitinterface
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 
 	artifacts "github.com/gittuf/gittuf/internal/testartifacts"
@@ -178,6 +180,119 @@ func TestSetSymbolicReference(t *testing.T) {
 	head, err = repo.GetSymbolicReferenceTarget("HEAD")
 	require.Nil(t, err)
 	assert.Equal(t, refName, head) // not main anymore
+}
+
+func TestUpdateWorktreeForReference(t *testing.T) {
+	refName := "refs/heads/main"
+
+	// setup creates a repository with main checked out at a commit where file
+	// is "one", and a second commit where file is "two" that main has not
+	// moved to yet. Both commits have an unchanged other file.
+	setup := func(t *testing.T) (*Repository, string, Hash, Hash) {
+		t.Helper()
+
+		tmpDir := t.TempDir()
+		repo := CreateTestGitRepository(t, tmpDir, false)
+		// Keep file contents byte-for-byte on Windows hosts with autocrlf set
+		require.NoError(t, repo.SetGitConfig("core.autocrlf", "false"))
+
+		writeTree := func(contents string) Hash {
+			fileID, err := repo.WriteBlob([]byte(contents))
+			require.NoError(t, err)
+			otherID, err := repo.WriteBlob([]byte("other\n"))
+			require.NoError(t, err)
+			treeID, err := NewTreeBuilder(repo).WriteTreeFromEntries([]TreeEntry{
+				NewEntryBlob("file", fileID),
+				NewEntryBlob("other", otherID),
+			})
+			require.NoError(t, err)
+			return treeID
+		}
+
+		oldTip, err := repo.Commit(writeTree("one\n"), refName, "One\n", false)
+		require.NoError(t, err)
+		newTip, err := repo.Commit(writeTree("two\n"), refName, "Two\n", false)
+		require.NoError(t, err)
+
+		// Check out the first commit, as if main had not been updated yet
+		require.NoError(t, repo.SetReference(refName, oldTip))
+		repo.RestoreWorktree(t)
+
+		return repo, tmpDir, oldTip, newTip
+	}
+
+	readFile := func(t *testing.T, path string) string {
+		t.Helper()
+
+		contents, err := os.ReadFile(path)
+		require.NoError(t, err)
+		return string(contents)
+	}
+
+	t.Run("checked out branch", func(t *testing.T) {
+		repo, worktree, oldTip, newTip := setup(t)
+
+		require.NoError(t, repo.UpdateWorktreeForReference(refName, oldTip, newTip))
+		require.NoError(t, repo.SetReference(refName, newTip))
+
+		assert.Equal(t, "two\n", readFile(t, filepath.Join(worktree, "file")))
+		status, err := repo.Status()
+		require.NoError(t, err)
+		assert.Empty(t, status)
+	})
+
+	t.Run("unrelated local change is kept", func(t *testing.T) {
+		repo, worktree, oldTip, newTip := setup(t)
+		require.NoError(t, os.WriteFile(filepath.Join(worktree, "other"), []byte("local\n"), 0o600))
+
+		require.NoError(t, repo.UpdateWorktreeForReference(refName, oldTip, newTip))
+		require.NoError(t, repo.SetReference(refName, newTip))
+
+		assert.Equal(t, "two\n", readFile(t, filepath.Join(worktree, "file")))
+		assert.Equal(t, "local\n", readFile(t, filepath.Join(worktree, "other")))
+		status, err := repo.Status()
+		require.NoError(t, err)
+		assert.Len(t, status, 1)
+		assert.Contains(t, status, "other")
+	})
+
+	t.Run("local change that would be overwritten", func(t *testing.T) {
+		repo, worktree, oldTip, newTip := setup(t)
+		require.NoError(t, os.WriteFile(filepath.Join(worktree, "file"), []byte("local\n"), 0o600))
+
+		err := repo.UpdateWorktreeForReference(refName, oldTip, newTip)
+		assert.ErrorContains(t, err, "unable to update worktree for checked out reference")
+
+		assert.Equal(t, "local\n", readFile(t, filepath.Join(worktree, "file")))
+	})
+
+	t.Run("other branch is checked out", func(t *testing.T) {
+		repo, worktree, oldTip, newTip := setup(t)
+
+		require.NoError(t, repo.UpdateWorktreeForReference("refs/heads/other", oldTip, newTip))
+
+		assert.Equal(t, "one\n", readFile(t, filepath.Join(worktree, "file")))
+	})
+
+	t.Run("detached HEAD", func(t *testing.T) {
+		repo, worktree, oldTip, newTip := setup(t)
+		_, err := repo.executor("update-ref", "--no-deref", "HEAD", oldTip.String()).executeString()
+		require.NoError(t, err)
+
+		require.NoError(t, repo.UpdateWorktreeForReference(refName, oldTip, newTip))
+
+		assert.Equal(t, "one\n", readFile(t, filepath.Join(worktree, "file")))
+	})
+
+	t.Run("bare repository", func(t *testing.T) {
+		repo := CreateTestGitRepository(t, t.TempDir(), true)
+		emptyTreeID, err := NewTreeBuilder(repo).WriteTreeFromEntries(nil)
+		require.NoError(t, err)
+		commitID, err := repo.Commit(emptyTreeID, refName, "Initial commit\n", false)
+		require.NoError(t, err)
+
+		assert.NoError(t, repo.UpdateWorktreeForReference(refName, commitID, commitID))
+	})
 }
 
 func TestRepositoryRefSpec(t *testing.T) {
