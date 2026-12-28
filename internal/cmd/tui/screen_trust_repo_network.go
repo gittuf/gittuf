@@ -72,9 +72,18 @@ func (s *trustRepoNetworkScreen) View(m *model) string {
 	case screenTrustRepoNetwork:
 		return m.renderScreen("Home › Trust › Repo/Network", s.operationList.View(), renderActionHints(m.readOnly))
 	case screenTrustRepoForm:
-		return m.renderScreen("Home › Trust › Repo/Network › Repository", s.renderRepoForm(), renderActionHints(m.readOnly))
+		hints := "\n" + renderStyledHelp([][2]string{
+			{"tab", "next field"},
+			{"enter", "submit"},
+			{"esc", "back"},
+		})
+		return m.renderScreen("Home › Trust › Repo/Network › Repository", s.renderRepoForm(), hints)
 	case screenTrustRepoLocationForm:
-		return m.renderScreen("Home › Trust › Repo/Network › Location", s.renderLocationForm(), renderActionHints(m.readOnly))
+		hints := "\n" + renderStyledHelp([][2]string{
+			{"enter", "submit"},
+			{"esc", "back"},
+		})
+		return m.renderScreen("Home › Trust › Repo/Network › Location", s.renderLocationForm(), hints)
 	default:
 		return ""
 	}

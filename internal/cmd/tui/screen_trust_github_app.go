@@ -70,9 +70,18 @@ func (s *trustGitHubAppScreen) View(m *model) string {
 	case screenTrustGitHubApp:
 		return m.renderScreen("Home › Trust › GitHub App", s.operationList.View(), renderActionHints(m.readOnly))
 	case screenTrustAddGitHubAppForm:
-		return m.renderScreen("Home › Trust › GitHub App › Add", s.renderAddForm(), renderActionHints(m.readOnly))
+		hints := "\n" + renderStyledHelp([][2]string{
+			{"tab", "next field"},
+			{"enter", "submit"},
+			{"esc", "back"},
+		})
+		return m.renderScreen("Home › Trust › GitHub App › Add", s.renderAddForm(), hints)
 	case screenTrustGitHubAppActionForm:
-		return m.renderScreen("Home › Trust › GitHub App › Action", s.renderActionForm(), renderActionHints(m.readOnly))
+		hints := "\n" + renderStyledHelp([][2]string{
+			{"enter", "submit"},
+			{"esc", "back"},
+		})
+		return m.renderScreen("Home › Trust › GitHub App › Action", s.renderActionForm(), hints)
 	default:
 		return ""
 	}

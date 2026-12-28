@@ -77,11 +77,25 @@ func (s *trustPropagationScreen) View(m *model) string {
 		}
 		return m.renderScreen("Home › Trust › Propagation", s.operationList.View(), renderActionHints(m.readOnly))
 	case screenTrustAddPropagationForm:
-		return m.renderScreen("Home › Trust › Propagation › Add Directive", s.renderDirectiveForm(), renderActionHints(m.readOnly))
+		hints := "\n" + renderStyledHelp([][2]string{
+			{"tab", "next field"},
+			{"enter", "submit"},
+			{"esc", "back"},
+		})
+		return m.renderScreen("Home › Trust › Propagation › Add Directive", s.renderDirectiveForm(), hints)
 	case screenTrustUpdatePropagationForm:
-		return m.renderScreen("Home › Trust › Propagation › Update Directive", s.renderDirectiveForm(), renderActionHints(m.readOnly))
+		hints := "\n" + renderStyledHelp([][2]string{
+			{"tab", "next field"},
+			{"enter", "submit"},
+			{"esc", "back"},
+		})
+		return m.renderScreen("Home › Trust › Propagation › Update Directive", s.renderDirectiveForm(), hints)
 	case screenTrustRemovePropagationForm:
-		return m.renderScreen("Home › Trust › Propagation › Remove Directive", s.renderRemoveDirectiveForm(), renderActionHints(m.readOnly))
+		hints := "\n" + renderStyledHelp([][2]string{
+			{"enter", "submit"},
+			{"esc", "back"},
+		})
+		return m.renderScreen("Home › Trust › Propagation › Remove Directive", s.renderRemoveDirectiveForm(), hints)
 	default:
 		return ""
 	}
