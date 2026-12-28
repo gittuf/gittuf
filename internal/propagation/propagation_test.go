@@ -8,9 +8,11 @@ import (
 
 	"github.com/gittuf/gittuf/internal/tuf"
 	tufv01 "github.com/gittuf/gittuf/internal/tuf/v01"
+	"github.com/gittuf/gittuf/pkg/githash"
 	"github.com/gittuf/gittuf/pkg/gitinterface"
 	"github.com/gittuf/gittuf/pkg/rsl"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestPropagateChangesFromUpstreamRepository(t *testing.T) {
@@ -249,4 +251,72 @@ func TestPropagateChangesUpstreamPathMissing(t *testing.T) {
 
 	err = PropagateChangesFromUpstreamRepository(downstreamRepo, upstreamRepo, []tuf.PropagationDirective{directive}, false)
 	assert.ErrorIs(t, err, gitinterface.ErrTreeDoesNotHavePath)
+}
+
+func TestPropagateChangesFromUpstreamRepositorySubdirectory(t *testing.T) {
+	for _, upstreamPath := range []string{"metadata", "metadata/"} {
+		t.Run(upstreamPath, func(t *testing.T) {
+			upstreamRepo := gitinterface.CreateTestGitRepository(t, t.TempDir(), true)
+			downstreamRepo := gitinterface.CreateTestGitRepository(t, t.TempDir(), true)
+			upstreamTreeBuilder := gitinterface.NewTreeBuilder(upstreamRepo)
+			commitUpstream := func(t *testing.T, content, other string) githash.Hash {
+				t.Helper()
+				blobID, err := upstreamRepo.WriteBlob([]byte(content))
+				require.Nil(t, err)
+				otherBlobID, err := upstreamRepo.WriteBlob([]byte(other))
+				require.Nil(t, err)
+				treeID, err := upstreamTreeBuilder.WriteTreeFromEntries([]gitinterface.TreeEntry{
+					gitinterface.NewEntryBlob("metadata/root.json", blobID),
+					gitinterface.NewEntryBlob("README.md", otherBlobID),
+				})
+				require.Nil(t, err)
+				commitID, err := upstreamRepo.Commit(treeID, "refs/heads/main", "Update upstream\n", false)
+				require.Nil(t, err)
+				require.Nil(t, rsl.NewReferenceEntry("refs/heads/main", commitID).Commit(upstreamRepo, false))
+				return blobID
+			}
+
+			blobID := commitUpstream(t, "a", "a")
+			treeID, err := gitinterface.NewTreeBuilder(downstreamRepo).WriteTreeFromEntries(nil)
+			require.Nil(t, err)
+			_, err = downstreamRepo.Commit(treeID, "refs/heads/main", "Initial commit\n", false)
+			require.Nil(t, err)
+			directive := tufv01.NewPropagationDirective("test", "upstream", "refs/heads/main", upstreamPath, "refs/heads/main", "imported")
+			details := []tuf.PropagationDirective{directive}
+			require.Nil(t, PropagateChangesFromUpstreamRepository(downstreamRepo, upstreamRepo, details, false))
+			firstCommitID, err := downstreamRepo.GetReference("refs/heads/main")
+			require.Nil(t, err)
+			firstEntry, err := rsl.GetLatestEntry(downstreamRepo)
+			require.Nil(t, err)
+
+			for _, test := range []struct {
+				name       string
+				content    string
+				other      string
+				wantChange bool
+			}{
+				{name: "unchanged upstream"},
+				{name: "change outside subtree", content: "a", other: "b"},
+				{name: "change inside subtree", content: "b", other: "b", wantChange: true},
+			} {
+				t.Run(test.name, func(t *testing.T) {
+					if test.content != "" {
+						blobID = commitUpstream(t, test.content, test.other)
+					}
+					require.Nil(t, PropagateChangesFromUpstreamRepository(downstreamRepo, upstreamRepo, details, false))
+					commitID, err := downstreamRepo.GetReference("refs/heads/main")
+					require.Nil(t, err)
+					entry, err := rsl.GetLatestEntry(downstreamRepo)
+					require.Nil(t, err)
+					assert.Equal(t, test.wantChange, !firstCommitID.Equal(commitID), "downstream branch changed")
+					assert.Equal(t, test.wantChange, !firstEntry.GetID().Equal(entry.GetID()), "downstream RSL changed")
+					commitInfo, err := downstreamRepo.GetCommitInfo(commitID)
+					require.Nil(t, err)
+					importedBlobID, err := downstreamRepo.GetPathIDInTree(commitInfo.TreeID, "imported/root.json")
+					require.Nil(t, err)
+					assert.Equal(t, blobID, importedBlobID)
+				})
+			}
+		})
+	}
 }
