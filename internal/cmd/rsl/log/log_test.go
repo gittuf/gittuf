@@ -95,6 +95,17 @@ func TestLog(t *testing.T) {
 		assert.Contains(t, out.String(), fmt.Sprintf("Target: %s", mainCommitID.String()))
 		assert.NotContains(t, out.String(), "refs/heads/feature")
 		assert.NotContains(t, out.String(), featureCommitID.String())
+
+		_, out, _, err = cmd.ExecuteCommandC(New(), "--ref", "main", "--ref", "feature")
+		require.NoError(t, err)
+		assert.Contains(t, out.String(), "Ref:    refs/heads/main")
+		assert.Contains(t, out.String(), "Ref:    refs/heads/feature")
+
+		for _, args := range [][]string{{"main"}, {"--ref", "main", "feature"}} {
+			_, out, _, err := cmd.ExecuteCommandC(New(), args...)
+			assert.ErrorContains(t, err, "accepts 0 arg(s), received 1", "args: %v", args)
+			assert.NotContains(t, out.String(), "Ref:", "args: %v", args)
+		}
 	})
 
 	t.Run("filter by non-existent ref", func(t *testing.T) {
