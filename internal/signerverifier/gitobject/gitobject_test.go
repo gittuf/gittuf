@@ -6,6 +6,13 @@ package gitobject
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"math/big"
 	"os"
 	"path/filepath"
 	"strings"
@@ -173,6 +180,49 @@ func TestVerifyWithRekorURL(t *testing.T) {
 // createGPGSignedCommit builds a GPG-signed commit object directly via go-git's
 // storer and returns its hash. It mirrors the approach used in
 // pkg/gitinterface/commit_test.go's createTestGPGSignedCommit helper.
+
+func TestMain(m *testing.M) {
+	// Point Sigstore verification at a local root so tests do not fetch the
+	// trusted root over the network.
+	dir, err := os.MkdirTemp("", "gittuf-sigstore-root")
+	if err != nil {
+		panic(err)
+	}
+	rootPath := filepath.Join(dir, "sigstore-root.pem")
+	if err := writeTestSigstoreRoot(rootPath); err != nil {
+		panic(err)
+	}
+	if err := os.Setenv(sigstore.EnvSigstoreRootFile, rootPath); err != nil {
+		panic(err)
+	}
+	code := m.Run()
+	_ = os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+func writeTestSigstoreRoot(rootPath string) error {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return err
+	}
+
+	template := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "test root"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		IsCA:                  true,
+		KeyUsage:              x509.KeyUsageCertSign,
+		BasicConstraintsValid: true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		return err
+	}
+
+	return os.WriteFile(rootPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600)
+}
+
 func createGPGSignedCommit(t *testing.T, repo *gitinterface.Repository) githash.Hash {
 	t.Helper()
 
