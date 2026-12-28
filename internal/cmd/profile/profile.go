@@ -11,32 +11,35 @@ import (
 
 var stopProfilingQueue = []func() error{}
 
+func openProfileFile(path string) (*os.File, error) {
+	return os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600) //nolint:gosec // path is an explicit user-supplied CLI profile destination
+}
+
 func StartProfiling(cpuFile, memoryFile string) error {
-	cpuF, err := os.Create(cpuFile)
+	cpuF, err := openProfileFile(cpuFile)
 	if err != nil {
 		return err
 	}
 
 	if err := pprof.StartCPUProfile(cpuF); err != nil {
-		return err
+		return errors.Join(err, cpuF.Close())
 	}
 
-	stopProfilingQueue = append(stopProfilingQueue, func() error {
-		pprof.StopCPUProfile()
-		return cpuF.Close()
-	})
-
-	memoryF, err := os.Create(memoryFile)
+	memoryF, err := openProfileFile(memoryFile)
 	if err != nil {
-		return err
+		pprof.StopCPUProfile()
+		return errors.Join(err, cpuF.Close())
 	}
 
-	stopProfilingQueue = append(stopProfilingQueue, func() error {
-		if err := pprof.WriteHeapProfile(memoryF); err != nil {
-			return err
-		}
-		return memoryF.Close()
-	})
+	stopProfilingQueue = append(stopProfilingQueue,
+		func() error {
+			pprof.StopCPUProfile()
+			return cpuF.Close()
+		},
+		func() error {
+			return errors.Join(pprof.WriteHeapProfile(memoryF), memoryF.Close())
+		},
+	)
 
 	return nil
 }
