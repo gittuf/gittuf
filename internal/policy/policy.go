@@ -641,6 +641,8 @@ func (s *State) Verify(ctx context.Context) error {
 			reachedDelegations[delegatedRoleName] = false
 		}
 
+		seenRoles := map[string]bool{TargetsRoleName: true}
+
 		delegationsQueue := targetsMetadata.GetRules()
 		delegationKeys := targetsMetadata.GetPrincipals()
 		for len(delegationsQueue) > 1 {
@@ -670,6 +672,11 @@ func (s *State) Verify(ctx context.Context) error {
 				if _, err := verifier.Verify(ctx, nil, env); err != nil {
 					return err
 				}
+
+				if seenRoles[delegation.ID()] {
+					continue
+				}
+				seenRoles[delegation.ID()] = true
 
 				delegatedMetadata, err := s.GetTargetsMetadata(delegation.ID(), false) // don't migrate: this may be for a write and we don't want to write tufv02 metadata yet
 				if err != nil {
