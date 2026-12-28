@@ -554,7 +554,7 @@ func TestWriteRSLPropagationEntry(t *testing.T) {
 
 		output := &bytes.Buffer{}
 		testWriter := &noopwritecloser{writer: output}
-		err := writeRSLPropagationEntry(testWriter, entry, false)
+		err := writeRSLPropagationEntry(testWriter, entry, nil, false)
 		assert.Nil(t, err)
 		assert.Equal(t, expectedOutput, output.String())
 	})
@@ -575,7 +575,7 @@ func TestWriteRSLPropagationEntry(t *testing.T) {
 
 		output := &bytes.Buffer{}
 		testWriter := &noopwritecloser{writer: output}
-		err := writeRSLPropagationEntry(testWriter, entry, false)
+		err := writeRSLPropagationEntry(testWriter, entry, nil, false)
 		assert.Nil(t, err)
 		assert.Equal(t, expectedOutput, output.String())
 	})
@@ -595,7 +595,7 @@ func TestWriteRSLPropagationEntry(t *testing.T) {
 
 		output := &bytes.Buffer{}
 		testWriter := &noopwritecloser{writer: output}
-		err := writeRSLPropagationEntry(testWriter, entry, true)
+		err := writeRSLPropagationEntry(testWriter, entry, nil, true)
 		assert.Nil(t, err)
 		assert.Equal(t, expectedOutput, output.String())
 	})
@@ -617,7 +617,7 @@ func TestWriteRSLPropagationEntry(t *testing.T) {
 
 		output := &bytes.Buffer{}
 		testWriter := &noopwritecloser{writer: output}
-		err := writeRSLPropagationEntry(testWriter, entry, true)
+		err := writeRSLPropagationEntry(testWriter, entry, nil, true)
 		assert.Nil(t, err)
 		assert.Equal(t, expectedOutput, output.String())
 	})
@@ -784,7 +784,53 @@ func TestWriteRSLPropagationEntryWithCustomFields(t *testing.T) {
 
 	output := &bytes.Buffer{}
 	testWriter := &noopwritecloser{writer: output}
-	err := writeRSLPropagationEntry(testWriter, entry, false)
+	err := writeRSLPropagationEntry(testWriter, entry, nil, false)
+	assert.Nil(t, err)
+	assert.Equal(t, expectedOutput, output.String())
+}
+
+func TestRSLLogWithAnnotatedPropagationEntry(t *testing.T) {
+	colorer = colorerOff
+
+	tmpDir := t.TempDir()
+	repo := gitinterface.CreateTestGitRepository(t, tmpDir, false)
+
+	if err := rsl.NewPropagationEntry("refs/heads/main", gitinterface.ZeroHash, "https://git.example.com/repository", gitinterface.ZeroHash).Commit(repo, false); err != nil {
+		t.Fatal(err)
+	}
+
+	entry, _, err := rsl.GetLatestReferenceUpdaterEntry(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := rsl.NewAnnotationEntry([]githash.Hash{entry.GetID()}, false, "upstream was reset, propagated tip is stale").Commit(repo, false); err != nil {
+		t.Fatal(err)
+	}
+
+	annotationEntry, err := rsl.GetLatestEntry(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expectedOutput := fmt.Sprintf(`propagation entry %s
+
+  Ref:           refs/heads/main
+  Target:        0000000000000000000000000000000000000000
+  UpstreamRepo:  https://git.example.com/repository
+  UpstreamEntry: 0000000000000000000000000000000000000000
+  Number:        1
+
+    Annotation ID: %s
+    Skip:          no
+    Number:        2
+    Message:
+      upstream was reset, propagated tip is stale
+`, entry.GetID().String(), annotationEntry.GetID().String())
+
+	output := &bytes.Buffer{}
+	writer := &noopwritecloser{writer: output}
+	err = RSLLog(repo, writer)
 	assert.Nil(t, err)
 	assert.Equal(t, expectedOutput, output.String())
 }

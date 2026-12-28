@@ -98,7 +98,7 @@ func RSLLog(repo gitstore.Storer, writer io.WriteCloser, opts ...Option) error {
 			}
 
 			slog.Debug("Writing propagation entry", "entryID", iteratorEntry.ID.String())
-			if err := writeRSLPropagationEntry(writer, iteratorEntry, hasParent); err != nil {
+			if err := writeRSLPropagationEntry(writer, iteratorEntry, annotationsMap[iteratorEntry.ID.String()], hasParent); err != nil {
 				// We return nil here to avoid noisy output when
 				// the writer is unexpectedly closed, such as by
 				// killing the pager
@@ -163,6 +163,67 @@ func writeRSLReferenceEntry(writer io.WriteCloser, entry *rsl.ReferenceEntry, an
 	}
 	text = appendCustomFields(text, entry.CustomFields, "  ")
 
+	text = appendAnnotations(text, annotations)
+
+	text += "\n" // single trailing newline by default
+	if hasParent {
+		text += "\n" // extra newline for all intermediate (i.e., not last) entries
+	}
+
+	_, err := writer.Write([]byte(text))
+	return err
+}
+
+// writeRSLPropagationEntry prepares the output for the given entry and its
+// annotations. It then writes the output to the provided writer. If hasParent
+// is false, then the prepared output for the entry has a single trailing
+// newline. Otherwise, an additional newline is added to separate entries from
+// one another.
+func writeRSLPropagationEntry(writer io.WriteCloser, entry *rsl.PropagationEntry, annotations []*rsl.AnnotationEntry, hasParent bool) error {
+	/* Output format:
+	   propagation entry <entryID>
+	     Ref:           <refName>
+	     Target:        <targetID>
+		 UpstreamRepo:  <upstreamRepoLocation>
+		 UpstreamEntry: <upstreamEntryID>
+	     Number:        <number>
+	     Custom Fields:
+	       <key>: <value>
+
+	       Annotation ID: <annotationID>
+	       Skip:          <yes/no>
+	       Number:        <number>
+	       Custom Fields:
+	         <key>: <value>
+	       Message:
+	         <message>
+	*/
+
+	text := colorer(fmt.Sprintf("propagation entry %s", entry.ID.String()), yellow)
+	text += "\n"
+
+	text += fmt.Sprintf("\n  Ref:           %s", entry.RefName)
+	text += fmt.Sprintf("\n  Target:        %s", entry.TargetID.String())
+	text += fmt.Sprintf("\n  UpstreamRepo:  %s", entry.UpstreamRepository)
+	text += fmt.Sprintf("\n  UpstreamEntry: %s", entry.UpstreamEntryID.String())
+	if entry.Number != 0 {
+		text += fmt.Sprintf("\n  Number:        %d", entry.Number)
+	}
+	text = appendCustomFields(text, entry.CustomFields, "  ")
+	text = appendAnnotations(text, annotations)
+
+	text += "\n" // single trailing newline by default
+	if hasParent {
+		text += "\n" // extra newline for all intermediate (i.e., not last) entries
+	}
+
+	_, err := writer.Write([]byte(text))
+	return err
+}
+
+// appendAnnotations adds a block for each of the entry's annotations to the
+// text prepared so far.
+func appendAnnotations(text string, annotations []*rsl.AnnotationEntry) string {
 	for _, annotation := range annotations {
 		text += "\n\n"
 		text += colorer(fmt.Sprintf("    Annotation ID: %s", annotation.ID.String()), green)
@@ -188,46 +249,7 @@ func writeRSLReferenceEntry(writer io.WriteCloser, entry *rsl.ReferenceEntry, an
 		}
 	}
 
-	text += "\n" // single trailing newline by default
-	if hasParent {
-		text += "\n" // extra newline for all intermediate (i.e., not last) entries
-	}
-
-	_, err := writer.Write([]byte(text))
-	return err
-}
-
-func writeRSLPropagationEntry(writer io.WriteCloser, entry *rsl.PropagationEntry, hasParent bool) error {
-	/* Output format:
-	   propagation entry <entryID>
-	     Ref:           <refName>
-	     Target:        <targetID>
-		 UpstreamRepo:  <upstreamRepoLocation>
-		 UpstreamEntry: <upstreamEntryID>
-	     Number:        <number>
-	     Custom Fields:
-	       <key>: <value>
-	*/
-
-	text := colorer(fmt.Sprintf("propagation entry %s", entry.ID.String()), yellow)
-	text += "\n"
-
-	text += fmt.Sprintf("\n  Ref:           %s", entry.RefName)
-	text += fmt.Sprintf("\n  Target:        %s", entry.TargetID.String())
-	text += fmt.Sprintf("\n  UpstreamRepo:  %s", entry.UpstreamRepository)
-	text += fmt.Sprintf("\n  UpstreamEntry: %s", entry.UpstreamEntryID.String())
-	if entry.Number != 0 {
-		text += fmt.Sprintf("\n  Number:        %d", entry.Number)
-	}
-	text = appendCustomFields(text, entry.CustomFields, "  ")
-
-	text += "\n" // single trailing newline by default
-	if hasParent {
-		text += "\n" // extra newline for all intermediate (i.e., not last) entries
-	}
-
-	_, err := writer.Write([]byte(text))
-	return err
+	return text
 }
 
 func appendCustomFields(text string, fields rsl.CustomFields, indent string) string {
