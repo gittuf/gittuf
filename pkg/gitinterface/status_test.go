@@ -61,14 +61,14 @@ func TestStatus(t *testing.T) {
 	assert.Nil(t, err)
 	assert.Empty(t, statuses)
 
-	// Modify file again
+	// Modify the committed file without staging it. It is the only status record.
 	if err := os.WriteFile(filename, []byte("foo"), 0o644); err != nil { //nolint:gosec
 		t.Fatal(err)
 	}
 
 	statuses, err = repo.Status()
 	assert.Nil(t, err)
-	assert.Equal(t, map[string]FileStatus{filename: {X: StatusCodeModified, Y: StatusCodeUnmodified}}, statuses)
+	assert.Equal(t, map[string]FileStatus{filename: {X: StatusCodeUnmodified, Y: StatusCodeModified}}, statuses)
 
 	// Remove file
 	if err := os.Remove(filename); err != nil {
@@ -77,7 +77,7 @@ func TestStatus(t *testing.T) {
 
 	statuses, err = repo.Status()
 	assert.Nil(t, err)
-	assert.Equal(t, map[string]FileStatus{filename: {X: StatusCodeDeleted, Y: StatusCodeUnmodified}}, statuses)
+	assert.Equal(t, map[string]FileStatus{filename: {X: StatusCodeUnmodified, Y: StatusCodeDeleted}}, statuses)
 
 	// Commit
 	if _, err := repo.executor("add", filename).executeString(); err != nil {
@@ -118,7 +118,7 @@ func TestStatus(t *testing.T) {
 
 	statuses, err = repo.Status()
 	assert.Nil(t, err)
-	assert.Equal(t, map[string]FileStatus{filename2: {X: StatusCodeTypeChanged, Y: StatusCodeUnmodified}}, statuses)
+	assert.Equal(t, map[string]FileStatus{filename2: {X: StatusCodeUnmodified, Y: StatusCodeTypeChanged}}, statuses)
 
 	// Add and commit
 	if _, err := repo.executor("add", filename2).executeString(); err != nil {
