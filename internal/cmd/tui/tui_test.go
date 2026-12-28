@@ -520,6 +520,47 @@ func TestTrustPropagationBackendErrorUsesErrorDialog(t *testing.T) {
 	assert.Empty(t, typed.errorMsg)
 }
 
+func TestPolicyRulesReorderErrorRevertsSlice(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Chdir(tmpDir)
+
+	for _, tc := range []struct {
+		name        string
+		selectIndex int
+		reorder     func(s *policyRulesScreen, m *model) (tea.Model, tea.Cmd)
+	}{
+		{
+			name:        "reorder up",
+			selectIndex: 1,
+			reorder:     func(s *policyRulesScreen, m *model) (tea.Model, tea.Cmd) { return s.handleReorderUp(m) },
+		},
+		{
+			name:        "reorder down",
+			selectIndex: 0,
+			reorder:     func(s *policyRulesScreen, m *model) (tea.Model, tea.Cmd) { return s.handleReorderDown(m) },
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := initialModel(context.Background(), &options{readOnly: false, targetRef: "policy"})
+			m.screen = screenPolicyRules
+			s := &m.policyRulesScreen
+			s.rules = []rule{
+				{name: "rule-a", pattern: "git:refs/heads/main", key: "k1", threshold: 1},
+				{name: "rule-b", pattern: "git:refs/tags/*", key: "k2", threshold: 1},
+			}
+			s.updateRuleList()
+			s.ruleList.Select(tc.selectIndex)
+
+			updated, _ := tc.reorder(s, &m)
+			typed := updated.(model)
+
+			require.NotNil(t, typed.errorDialog)
+			assert.Equal(t, "Reorder Rules Failed", typed.errorDialog.title)
+			assert.Equal(t, []string{"rule-a", "rule-b"}, []string{s.rules[0].name, s.rules[1].name})
+		})
+	}
+}
+
 func TestTrustKeyValidationStaysInline(t *testing.T) {
 	m := initialModel(context.Background(), &options{readOnly: false, targetRef: "policy"})
 	m.screen = screenTrustKeyForm

@@ -171,6 +171,7 @@ func (s *policyRulesScreen) handleReorderUp(m *model) (tea.Model, tea.Cmd) {
 	if i := s.ruleList.Index(); i > 0 {
 		s.rules[i], s.rules[i-1] = s.rules[i-1], s.rules[i]
 		if err := repoReorderRules(m.ctx, m.options, s.rules); err != nil {
+			s.rules[i], s.rules[i-1] = s.rules[i-1], s.rules[i]
 			m.openErrorDialog("Reorder Rules Failed", err.Error())
 			return *m, nil
 		}
@@ -184,6 +185,7 @@ func (s *policyRulesScreen) handleReorderDown(m *model) (tea.Model, tea.Cmd) {
 	if i := s.ruleList.Index(); i < len(s.rules)-1 {
 		s.rules[i], s.rules[i+1] = s.rules[i+1], s.rules[i]
 		if err := repoReorderRules(m.ctx, m.options, s.rules); err != nil {
+			s.rules[i], s.rules[i+1] = s.rules[i+1], s.rules[i]
 			m.openErrorDialog("Reorder Rules Failed", err.Error())
 			return *m, nil
 		}
