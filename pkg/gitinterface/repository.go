@@ -323,6 +323,9 @@ func (e *executor) execute() (io.Reader, io.Reader, error) {
 	if e.r.gitDirPath != "" && !e.unsetGitDir {
 		e.args = append([]string{"--git-dir", e.r.gitDirPath}, e.args...)
 	}
+	// GIT_GRAFT_FILE=/dev/null (set below) makes Git print its "info/grafts is
+	// deprecated" advice whenever it parses a commit, so turn that advice off.
+	e.args = append([]string{"-c", "advice.graftFileDeprecated=false"}, e.args...)
 	e.r.gitInvocations.Add(1)
 
 	cmd := exec.Command(binary, e.args...) //nolint:gosec
