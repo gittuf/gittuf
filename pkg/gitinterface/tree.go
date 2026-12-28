@@ -214,7 +214,8 @@ func (r *Repository) GetMergeTree(commitAID, commitBID Hash) (Hash, error) {
 // to imply copying into the root directory of the downstream repository),
 // creating a subtree will fail.
 func (r *Repository) CreateSubtreeFromUpstreamRepository(upstream *Repository, upstreamCommitID Hash, upstreamPath, localRef, localPath string) (Hash, error) {
-	if localPath == "" {
+	localPath = path.Clean(localPath)
+	if localPath == "." || localPath == "/" {
 		return nil, ErrCannotCreateSubtreeIntoRootTree
 	}
 	currentTip, err := r.GetReference(localRef)
@@ -224,37 +225,14 @@ func (r *Repository) CreateSubtreeFromUpstreamRepository(upstream *Repository, u
 		}
 	}
 
-	entries := []TreeEntry{}
+	currentTreeID := ZeroHash
 	if !currentTip.IsZero() {
 		currentRefCommitInfo, err := r.GetCommitInfo(currentTip)
 		if err != nil {
 			return nil, err
 		}
-		currentFiles, err := r.GetAllFilesInTree(currentRefCommitInfo.TreeID)
-		if err != nil {
-			return nil, err
-		}
-
-		// Ignore entries for `localPath` to account for upstream deletions
-		// If localPath is foo/, we want to ignore all items under foo/
-		// If localPath is foo, we want to ignore all items under foo/
-		// If localPath is foo, we DO NOT want to remove all items under foobar/
-		// So, add the / suffix if necessary to localPath
-		if !strings.HasSuffix(localPath, "/") {
-			localPath += "/"
-		}
-
-		// Create list of TreeEntry objects representing all blobs except those
-		// currently under localPath
-		for filePath, blobID := range currentFiles {
-			if !strings.HasPrefix(filePath, localPath) {
-				entries = append(entries, NewEntryBlob(filePath, blobID))
-			}
-		}
+		currentTreeID = currentRefCommitInfo.TreeID
 	}
-
-	// Remove trailing "/" now
-	localPath = strings.TrimSuffix(localPath, "/")
 
 	upstreamCommitInfo, err := upstream.GetCommitInfo(upstreamCommitID)
 	if err != nil {
@@ -271,40 +249,14 @@ func (r *Repository) CreateSubtreeFromUpstreamRepository(upstream *Repository, u
 		}
 	}
 
-	if r.HasObject(treeID) {
-		// Use existing intermediate tree
-		entries = append(entries, NewEntryTree(localPath, treeID))
-	} else {
-		// We have to create the intermediate tree for localPath
-		filesToCopy, err := upstream.GetAllFilesInTree(treeID)
-		if err != nil {
-			return nil, err
-		}
-
-		for blobPath, blobID := range filesToCopy {
-			// if blob already exists, we don't need to carry out expensive
-			// read/write
-			if !r.HasObject(blobID) {
-				blob, err := upstream.ReadBlob(blobID)
-				if err != nil {
-					return nil, err
-				}
-				localBlobID, err := r.WriteBlob(blob)
-				if err != nil {
-					return nil, err
-				}
-				if !localBlobID.Equal(blobID) {
-					return nil, ErrCopyingBlobIDsDoNotMatch
-				}
-			}
-
-			// add blob to entries, with the path including the localPath prefix
-			entries = append(entries, NewEntryBlob(path.Join(localPath, blobPath), blobID))
+	if !r.HasObject(treeID) {
+		// Fetch the tree and its objects without rebuilding entries as regular files.
+		if _, err := r.executor("fetch", "--no-tags", "--no-write-fetch-head", upstream.gitDirPath, treeID.String()).executeString(); err != nil {
+			return nil, fmt.Errorf("unable to copy upstream tree: %w", err)
 		}
 	}
 
-	builder := NewTreeBuilder(r)
-	newTreeID, err := builder.WriteTreeFromEntries(entries)
+	newTreeID, err := r.replaceSubtree(currentTreeID, localPath, treeID)
 	if err != nil {
 		return nil, err
 	}
@@ -332,6 +284,48 @@ func (r *Repository) CreateSubtreeFromUpstreamRepository(upstream *Repository, u
 	}
 
 	return commitID, nil
+}
+
+// replaceSubtree rewrites only the ancestors of treePath, preserving all other
+// entries, including their modes and object IDs.
+func (r *Repository) replaceSubtree(treeID Hash, treePath string, subtreeID Hash) (Hash, error) {
+	name, remaining, nested := strings.Cut(treePath, "/")
+	childID := ZeroHash
+	var entries bytes.Buffer
+	if !treeID.IsZero() {
+		output, err := r.executor("ls-tree", "-z", treeID.String()).executeString()
+		if err != nil {
+			return nil, fmt.Errorf("unable to read tree: %w", err)
+		}
+		for _, entry := range strings.Split(strings.TrimSuffix(output, "\x00"), "\x00") {
+			if entry == "" {
+				continue
+			}
+			metadata, entryName, _ := strings.Cut(entry, "\t")
+			if entryName == name {
+				childID, err = NewHash(strings.Fields(metadata)[2])
+				if err != nil {
+					return nil, err
+				}
+				continue
+			}
+			entries.WriteString(entry + "\x00")
+		}
+	}
+
+	if nested {
+		var err error
+		subtreeID, err = r.replaceSubtree(childID, remaining, subtreeID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	fmt.Fprintf(&entries, "040000 tree %s\t%s\x00", subtreeID, name)
+	id, err := r.executor("mktree", "-z").withStdIn(&entries).executeString()
+	if err != nil {
+		return nil, fmt.Errorf("unable to write tree: %w", err)
+	}
+	return NewHash(id)
 }
 
 // WriteTree writes a Git tree from the given entries and returns its ID.
