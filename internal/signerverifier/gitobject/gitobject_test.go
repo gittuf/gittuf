@@ -131,6 +131,8 @@ func TestVerifyGPG(t *testing.T) {
 		t.Parallel()
 		err := Verify(context.Background(), wrongGPGKey, payload, signature)
 		assert.ErrorIs(t, err, ErrIncorrectVerificationKey)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "signature made by unknown entity", "GPG verification failure should keep the underlying error")
 	})
 
 	t.Run("ssh key against gpg signature", func(t *testing.T) {
@@ -245,6 +247,8 @@ func TestVerifySigstore(t *testing.T) {
 		t.Parallel()
 		err := Verify(context.Background(), sigstoreKey, []byte("mismatched payload"), signature)
 		assert.ErrorIs(t, err, ErrIncorrectVerificationKey)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to verify detached signature", "Sigstore verification failure should keep the underlying error")
 	})
 
 	t.Run("doubled sigstore signature rejected", func(t *testing.T) {
