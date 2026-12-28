@@ -27,7 +27,7 @@ func (o *options) AddFlags(cmd *cobra.Command) {
 		"signing-key",
 		"k",
 		"",
-		fmt.Sprintf("signing key to use to sign policy metadata (path to SSH key, \"%s<fingerprint>\" for GPG, \"%s\" for Sigstore)", gittuf.GPGKeyPrefix, gittuf.FulcioPrefix),
+		fmt.Sprintf("signing key to use to sign policy metadata (overrides Git's user.signingkey; path to SSH key, \"%s<fingerprint>\" for GPG, \"%s\" for Sigstore)", gittuf.GPGKeyPrefix, gittuf.FulcioPrefix),
 	)
 
 	cmd.Flags().StringVar(
@@ -61,7 +61,7 @@ func New() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:               "tui",
 		Short:             "Start the TUI for gittuf",
-		Long:              "The 'tui' command starts a terminal-based interface to view and manage gittuf policy metadata. It is used to inspect or modify policy files interactively. A signing key must be provided to enable write operations; without one the TUI runs in read-only mode. Changes made in the TUI are staged immediately and require running 'gittuf policy apply' to take effect.",
+		Long:              "The 'tui' command starts a terminal-based interface to view and manage gittuf policy metadata. It is used to inspect or modify policy files interactively. A signing key can be provided with --signing-key or loaded from Git's user.signingkey configuration to enable write operations. If no key can be loaded, the TUI runs in read-only mode. Changes made in the TUI are staged immediately and require running 'gittuf policy apply' to take effect.",
 		RunE:              o.Run,
 		DisableAutoGenTag: true,
 	}
