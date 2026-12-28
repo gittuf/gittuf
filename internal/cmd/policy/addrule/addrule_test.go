@@ -158,4 +158,36 @@ func TestAddRule(t *testing.T) {
 		_, _, _, err = cmd.ExecuteCommandC(New(pOpts), "--rule-name", "test-rule", "--authorize", newKey.ID(), "--rule-pattern", "git:refs/heads/main")
 		assert.NoError(t, err)
 	})
+
+	t.Run("rule named targets is rejected", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		gitinterface.CreateTestGitRepository(t, tmpDir, false)
+
+		keyPath := filepath.Join(tmpDir, "test-key")
+		require.NoError(t, os.WriteFile(keyPath, artifacts.SSHED25519Private, 0o600))
+		require.NoError(t, os.WriteFile(keyPath+".pub", artifacts.SSHED25519PublicSSH, 0o600))
+
+		newKeyPath := filepath.Join(tmpDir, "new-test-key")
+		require.NoError(t, os.WriteFile(newKeyPath, artifacts.SSHRSAPrivate, 0o600))
+		require.NoError(t, os.WriteFile(newKeyPath+".pub", artifacts.SSHRSAPublicSSH, 0o600))
+
+		t.Chdir(tmpDir)
+
+		repo, err := gittuf.LoadRepository(".")
+		require.NoError(t, err)
+		signer, err := gittuf.LoadSigner(repo, keyPath)
+		require.NoError(t, err)
+		require.NoError(t, repo.InitializeRoot(t.Context(), signer, false))
+		require.NoError(t, repo.InitializeTargets(t.Context(), signer, policy.TargetsRoleName, false))
+
+		newKey, err := gittuf.LoadPublicKey(repo, newKeyPath+".pub")
+		require.NoError(t, err)
+		require.NoError(t, repo.AddPrincipalToTargets(t.Context(), signer, policy.TargetsRoleName, []tuf.Principal{newKey}, false))
+
+		pOpts := &persistent.Options{
+			SigningKey: keyPath,
+		}
+		_, _, _, err = cmd.ExecuteCommandC(New(pOpts), "--rule-name", policy.TargetsRoleName, "--authorize", newKey.ID(), "--rule-pattern", "git:refs/heads/main")
+		assert.ErrorIs(t, err, gittuf.ErrReservedRuleName)
+	})
 }

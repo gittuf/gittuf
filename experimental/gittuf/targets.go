@@ -20,13 +20,19 @@ import (
 	"github.com/gittuf/gittuf/internal/tuf"
 )
 
-var ErrInvalidPolicyName = errors.New("invalid rule or policy file name, cannot be 'root'")
+var (
+	ErrInvalidPolicyName            = errors.New("invalid rule or policy file name, cannot be 'root'")
+	ErrEmptyPolicyName              = errors.New("invalid rule or policy file name, cannot be empty")
+	ErrInvalidCharacterInPolicyName = errors.New("invalid rule or policy file name, cannot contain '/', '\\' or NUL characters")
+	ErrReservedRuleName             = errors.New("invalid rule name, cannot be 'targets' as it is the name of the primary rule file")
+	ErrEmptyRulePattern             = errors.New("invalid rule pattern, cannot be empty")
+)
 
 // InitializeTargets is the interface for the user to create the specified
 // policy file.
 func (r *Repository) InitializeTargets(ctx context.Context, signer sslibdsse.SignerVerifier, targetsRoleName string, signCommit bool, opts ...trustpolicyopts.Option) error {
-	if targetsRoleName == policy.RootRoleName {
-		return ErrInvalidPolicyName
+	if err := validatePolicyName(targetsRoleName); err != nil {
+		return err
 	}
 
 	if signCommit {
@@ -88,8 +94,11 @@ func (r *Repository) InitializeTargets(ctx context.Context, signer sslibdsse.Sig
 // AddDelegation is the interface for the user to add a new rule to gittuf
 // policy.
 func (r *Repository) AddDelegation(ctx context.Context, signer sslibdsse.SignerVerifier, targetsRoleName string, ruleName string, authorizedPrincipalIDs, rulePatterns []string, threshold int, signCommit bool, opts ...trustpolicyopts.Option) error {
-	if ruleName == policy.RootRoleName {
-		return ErrInvalidPolicyName
+	if err := validateRuleName(ruleName); err != nil {
+		return err
+	}
+	if err := validateRulePatterns(rulePatterns); err != nil {
+		return err
 	}
 
 	if signCommit {
@@ -143,8 +152,11 @@ func (r *Repository) AddDelegation(ctx context.Context, signer sslibdsse.SignerV
 // UpdateDelegation is the interface for the user to update a rule to gittuf
 // policy.
 func (r *Repository) UpdateDelegation(ctx context.Context, signer sslibdsse.SignerVerifier, targetsRoleName string, ruleName string, authorizedPrincipalIDs, rulePatterns []string, threshold int, signCommit bool, opts ...trustpolicyopts.Option) error {
-	if ruleName == policy.RootRoleName {
-		return ErrInvalidPolicyName
+	if err := validateRuleName(ruleName); err != nil {
+		return err
+	}
+	if err := validateRulePatterns(rulePatterns); err != nil {
+		return err
 	}
 
 	if signCommit {
@@ -558,6 +570,44 @@ func (r *Repository) updateTargetsMetadata(ctx context.Context, state *policy.St
 
 	slog.Debug("Committing policy...")
 	return state.Commit(r.r, commitMessage, createRSLEntry, signCommit)
+}
+
+// validatePolicyName checks that the name of a policy file that is being
+// created is not reserved and can be stored as a single file in the policy
+// tree. "targets" is allowed, as it is the name of the primary rule file.
+func validatePolicyName(name string) error {
+	switch {
+	case name == "":
+		return ErrEmptyPolicyName
+	case name == policy.RootRoleName:
+		return ErrInvalidPolicyName
+	case strings.ContainsAny(name, "/\\\x00"):
+		return ErrInvalidCharacterInPolicyName
+	}
+
+	return nil
+}
+
+// validateRuleName checks that the name of a rule that is being created or
+// updated is not reserved. Rule names follow the same constraints as policy
+// file names, except that "targets" is also rejected as it is the name of the
+// primary rule file.
+func validateRuleName(name string) error {
+	if name == policy.TargetsRoleName {
+		return ErrReservedRuleName
+	}
+
+	return validatePolicyName(name)
+}
+
+// validateRulePatterns checks that none of the patterns of a rule that is being
+// created or updated is empty.
+func validateRulePatterns(rulePatterns []string) error {
+	if slices.Contains(rulePatterns, "") {
+		return ErrEmptyRulePattern
+	}
+
+	return nil
 }
 
 // findReusedKeys returns the keys of the principal that are already used by
