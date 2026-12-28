@@ -130,7 +130,7 @@ func newTestRepository(dir string, bare bool, objectFormat ObjectFormat) (*Repos
 		return nil, err
 	}
 
-	repo := &Repository{gitDirPath: gitDirPath, clock: testClock}
+	repo := &Repository{gitDirPath: gitDirPath, bare: bare, clock: testClock}
 
 	format, err := repo.readObjectFormat()
 	if err != nil {

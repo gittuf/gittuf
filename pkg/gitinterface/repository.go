@@ -37,6 +37,7 @@ var (
 type Repository struct {
 	gitDirPath   string
 	objectFormat ObjectFormat
+	bare         bool
 	clock        clockwork.Clock
 
 	// gitInvocations counts spawns of the git binary, which dominate the cost
@@ -178,9 +179,7 @@ func (r *Repository) GetGitDir() string {
 
 // IsBare returns true if the repository is a bare repository.
 func (r *Repository) IsBare() bool {
-	// TODO: this may not work when the repo is cloned with GIT_DIR set
-	// elsewhere. We don't support this at the moment, so it's probably okay?
-	return !strings.HasSuffix(r.gitDirPath, ".git")
+	return r.bare
 }
 
 // LoadRepository returns a Repository instance using the current working
@@ -229,6 +228,12 @@ func LoadRepository(repositoryPath string) (*Repository, error) {
 	}
 	slog.Debug("Setting git directory for repository", "path", absPath)
 	repo.gitDirPath = absPath
+
+	bare, err := repo.executor("rev-parse", "--is-bare-repository").executeString()
+	if err != nil {
+		return nil, fmt.Errorf("unable to determine whether repository is bare: %w", err)
+	}
+	repo.bare = bare == "true"
 
 	objectFormat, err := repo.readObjectFormat()
 	if err != nil {

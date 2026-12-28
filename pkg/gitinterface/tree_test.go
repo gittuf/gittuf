@@ -6,6 +6,7 @@ package gitinterface
 import (
 	"bytes"
 	"fmt"
+	"path/filepath"
 	"testing"
 
 	"github.com/gittuf/gittuf/pkg/gitstore"
@@ -541,6 +542,34 @@ func TestGetMergeTree(t *testing.T) {
 }
 
 func TestCreateSubtreeFromUpstreamRepository(t *testing.T) {
+	t.Run("subtree into bare repository with .git suffix", func(t *testing.T) {
+		downstream := CreateTestGitRepository(t, filepath.Join(t.TempDir(), "downstream.git"), true)
+		upstream := CreateTestGitRepository(t, t.TempDir(), true)
+
+		blobID, err := upstream.WriteBlob([]byte("upstream\n"))
+		require.NoError(t, err)
+		treeID, err := upstream.WriteTree([]TreeEntry{NewEntryBlob("file.txt", blobID)})
+		require.NoError(t, err)
+		upstreamCommitID, err := upstream.Commit(treeID, "refs/heads/main", "Upstream commit\n", false)
+		require.NoError(t, err)
+
+		emptyTreeID, err := downstream.EmptyTree()
+		require.NoError(t, err)
+		_, err = downstream.Commit(emptyTreeID, "refs/heads/main", "Initial commit\n", false)
+		require.NoError(t, err)
+
+		commitID, err := downstream.CreateSubtreeFromUpstreamRepository(upstream, upstreamCommitID, "", "refs/heads/main", "vendor")
+		require.NoError(t, err)
+		refTip, err := downstream.GetReference("refs/heads/main")
+		require.NoError(t, err)
+		assert.Equal(t, commitID, refTip)
+		info, err := downstream.GetCommitInfo(commitID)
+		require.NoError(t, err)
+		files, err := downstream.GetAllFilesInTree(info.TreeID)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]Hash{"vendor/file.txt": blobID}, files)
+	})
+
 	t.Run("subtree into HEAD", func(t *testing.T) {
 		tmpDir1 := t.TempDir()
 		downstreamRepository := CreateTestGitRepository(t, tmpDir1, false)
