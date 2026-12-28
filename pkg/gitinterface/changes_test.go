@@ -215,12 +215,21 @@ func TestGetFilePathsChangedByCommitRepository(t *testing.T) {
 			cB, err := repo.Commit(treeB, featureBranch, "Test commit\n", false)
 			require.NoError(t, err)
 
-			// Create a merge commit with two parents
-			cM := repo.commitWithParents(t, treeB, []Hash{cA, cB}, "Merge commit\n", false)
+			for _, match := range []struct {
+				name string
+				tree Hash
+			}{
+				{name: "first parent", tree: treeA},
+				{name: "last parent", tree: treeB},
+			} {
+				t.Run(match.name, func(t *testing.T) {
+					cM := repo.commitWithParents(t, match.tree, []Hash{cA, cB}, "Merge commit\n", false)
 
-			diffs, err := repo.GetFilePathsChangedByCommit(cM)
-			assert.NoError(t, err)
-			assert.Nil(t, diffs)
+					diffs, err := repo.GetFilePathsChangedByCommit(cM)
+					require.NoError(t, err)
+					assert.Nil(t, diffs)
+				})
+			}
 		})
 
 		t.Run("merge commit with no matching parent "+name, func(t *testing.T) {

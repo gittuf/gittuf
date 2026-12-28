@@ -52,7 +52,7 @@ func (r *Repository) GetFilePathsChangedByCommit(commitID Hash) ([]string, error
 				return nil, fmt.Errorf("unable to diff commit against parent: %w", err)
 			}
 			if stdOut == "" {
-				continue
+				return nil, nil
 			}
 
 			paths := splitPathsOnNUL(stdOut)
