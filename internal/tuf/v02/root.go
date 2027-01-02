@@ -709,8 +709,9 @@ func (r *RootMetadata) DisableController() error {
 		return nil
 	}
 
+	// Keep the network repository entries in case the controller is enabled
+	// again
 	r.MultiRepository.Controller = false
-	// TODO: should we remove the network repository entries?
 	return nil
 }
 

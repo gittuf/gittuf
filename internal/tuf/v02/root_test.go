@@ -271,6 +271,13 @@ func TestRootMetadata(t *testing.T) {
 
 		networkRepositories = rootMetadata.GetNetworkRepositories()
 		assert.Nil(t, networkRepositories)
+
+		// Enabling the controller again restores the network repositories
+		err = rootMetadata.EnableController()
+		assert.Nil(t, err)
+
+		networkRepositories = rootMetadata.GetNetworkRepositories()
+		assert.Equal(t, 1, len(networkRepositories))
 	})
 
 	t.Run("duplicate controller and network repository detection", func(t *testing.T) {

@@ -1128,9 +1128,9 @@ func (r *Repository) EnableController(ctx context.Context, signer sslibdsse.Sign
 	return r.updateRootMetadata(ctx, state, signer, rootMetadata, commitMessage, options.CreateRSLEntry, signCommit)
 }
 
-// DisableController makes the repository not a controller for a network of
-// gittuf repositories. Any policies declared in this repository will not be
-// enforced for other repositories part of the network.
+// DisableController unsets the controller flag in the repository's root
+// metadata. Network repositories no longer propagate its policy metadata, but
+// still enforce the global rules they propagated earlier.
 func (r *Repository) DisableController(ctx context.Context, signer sslibdsse.SignerVerifier, signCommit bool, opts ...trustpolicyopts.Option) error {
 	if !dev.InDevMode() {
 		return dev.ErrNotInDevMode

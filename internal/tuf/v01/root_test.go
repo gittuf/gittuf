@@ -208,6 +208,13 @@ func TestRootMetadata(t *testing.T) {
 		networkRepositories = rootMetadata.GetNetworkRepositories()
 		assert.Nil(t, networkRepositories)
 
+		// Enabling the controller again restores the network repositories
+		err = rootMetadata.EnableController()
+		assert.Nil(t, err)
+
+		networkRepositories = rootMetadata.GetNetworkRepositories()
+		assert.Equal(t, 1, len(networkRepositories))
+
 		// Testing controller  repositories duplicates
 		// Duplicate keys
 		err = rootMetadata.AddControllerRepository("test-non-duplicate", "http://git.example.com/repository-non-duplicate", initialRootPrincipals)
