@@ -35,6 +35,7 @@ var (
 	ErrDivergedRefs                = errors.New("references in local repository have diverged from upstream")
 	ErrRemoteNotSpecified          = errors.New("remote not specified")
 	ErrCannotUseRemoteAndLocalOnly = errors.New("cannot indicate local-only and push to specified remote")
+	ErrControllerNotEnabled        = errors.New("repository is not enabled as a controller")
 )
 
 // RecordRSLEntryForReference is the interface for the user to add an RSL entry
@@ -465,8 +466,12 @@ func (r *Repository) Sync(ctx context.Context, remoteName string, overwriteLocal
 		return divergedRefs, err
 	}
 
+	// A controller that is not enabled was already skipped, and the user was
+	// warned. So this error should not stop the sync.
 	if err := r.PropagateChangesFromUpstreamRepositories(ctx, signCommit); err != nil {
-		return nil, err
+		if !errors.Is(err, ErrControllerNotEnabled) {
+			return nil, err
+		}
 	}
 
 	return r.sync(remoteName, overwriteLocalRefs)
@@ -825,6 +830,13 @@ func (r *Repository) isDuplicateEntry(refName string, targetID githash.Hash) (bo
 	return latestUnskippedEntry.GetTargetID().Equal(targetID), nil
 }
 
+// controllerPropagation is a controller's local clone and the directive used to
+// propagate its metadata.
+type controllerPropagation struct {
+	repository *gitinterface.Repository
+	directive  tuf.PropagationDirective
+}
+
 // PropagateChangesFromUpstreamRepositories invokes gittuf's propagation
 // workflow. It inspects the latest policy metadata to find the applicable
 // propagation directives, and executes the workflow on each one.
@@ -862,6 +874,8 @@ func (r *Repository) PropagateChangesFromUpstreamRepositories(ctx context.Contex
 
 	controllerRepositories := rootMetadata.GetControllerRepositories()
 	seenControllerRepositoryLocations := set.NewSet[string]()
+	rejectedControllers := []string{}
+	controllerPropagations := []controllerPropagation{}
 	for len(controllerRepositories) != 0 {
 		controllerRepository := controllerRepositories[0]
 		controllerRepositories = controllerRepositories[1:]
@@ -871,35 +885,6 @@ func (r *Repository) PropagateChangesFromUpstreamRepositories(ctx context.Contex
 		}
 
 		seenControllerRepositoryLocations.Add(controllerRepository.GetLocation())
-
-		if _, has := upstreamRepositoryDirectivesMapping[controllerRepository.GetLocation()]; !has {
-			upstreamRepositoryDirectivesMapping[controllerRepository.GetLocation()] = []tuf.PropagationDirective{}
-		}
-
-		// Calculate base64 encoding of the URL: this is the subdirectory where
-		// the contents are sent
-		encodedLocation := base64.URLEncoding.EncodeToString([]byte(controllerRepository.GetLocation()))
-
-		// FIXME: this assumes tufv01.PropagationDirective
-		directive := tufv01.NewPropagationDirective(
-			// directive name
-			fmt.Sprintf("%s-%s-%s", tuf.GittufControllerPrefix, controllerRepository.GetName(), encodedLocation),
-			// upstream location
-			controllerRepository.GetLocation(),
-			// upstream ref
-			policy.PolicyRef,
-			// upstream path
-			"metadata",
-			// downstream ref
-			policy.PolicyRef,
-			// downstream path
-			fmt.Sprintf("%s/%s-%s", tuf.GittufControllerPrefix, controllerRepository.GetName(), encodedLocation),
-		)
-		upstreamRepositoryDirectivesMapping[controllerRepository.GetLocation()] = append(upstreamRepositoryDirectivesMapping[controllerRepository.GetLocation()], directive)
-
-		// FIXME: we're cloning some repositories twice, once to see the
-		// manifest to resolve controller graph, another time to actually
-		// propagate contents
 
 		// DFS to resolve transitive propagations
 		upstreamRepositoryLocation, err := os.MkdirTemp("", "gittuf-controller-resolve")
@@ -915,7 +900,14 @@ func (r *Repository) PropagateChangesFromUpstreamRepositories(ctx context.Contex
 			return fmt.Errorf("unable to fetch controller repository '%s': %w", controllerRepository.GetLocation(), err)
 		}
 
-		upstreamState, err := policy.LoadCurrentState(ctx, upstreamRepository, policy.PolicyRef, policyopts.WithInitialRootPrincipals(controllerRepository.GetInitialRootPrincipals()))
+		// Get the controller's latest policy entry that is not skipped. This is the
+		// policy that will be copied, so check its controller flag, not an older one
+		upstreamPolicyEntry, _, err := rsl.GetLatestReferenceUpdaterEntry(upstreamRepository, rsl.ForReference(policy.PolicyRef), rsl.IsUnskipped())
+		if err != nil {
+			return err
+		}
+
+		upstreamState, err := policy.LoadState(ctx, upstreamRepository, upstreamPolicyEntry, policyopts.WithInitialRootPrincipals(controllerRepository.GetInitialRootPrincipals()))
 		if err != nil {
 			return err
 		}
@@ -925,9 +917,53 @@ func (r *Repository) PropagateChangesFromUpstreamRepositories(ctx context.Contex
 			return err
 		}
 
+		// Calculate base64 encoding of the URL: this is the subdirectory where
+		// the contents are sent
+		encodedLocation := base64.URLEncoding.EncodeToString([]byte(controllerRepository.GetLocation()))
+		controllerDirectory := fmt.Sprintf("%s-%s", controllerRepository.GetName(), encodedLocation)
+
+		if !upstreamRootMetadata.IsController() {
+			if _, hasCopy := state.ControllerMetadata[controllerDirectory]; hasCopy {
+				slog.Warn("Repository is not enabled as a controller, its previously propagated rules remain enforced but will not be updated", "name", controllerRepository.GetName(), "location", controllerRepository.GetLocation())
+			} else {
+				slog.Warn("Repository is not enabled as a controller, its rules have not been propagated", "name", controllerRepository.GetName(), "location", controllerRepository.GetLocation())
+				rejectedControllers = append(rejectedControllers, controllerRepository.GetName())
+			}
+
+			// This repository is not a controller, so don't copy its rules or
+			// follow its own controllers. Rules copied earlier are kept, so that
+			// disabling a controller doesn't silently remove rules.
+			continue
+		}
+
+		// FIXME: this assumes tufv01.PropagationDirective
+		directive := tufv01.NewPropagationDirective(
+			// directive name
+			fmt.Sprintf("%s-%s", tuf.GittufControllerPrefix, controllerDirectory),
+			// upstream location
+			controllerRepository.GetLocation(),
+			// upstream ref
+			policy.PolicyRef,
+			// upstream path
+			"metadata",
+			// downstream ref
+			policy.PolicyRef,
+			// downstream path
+			fmt.Sprintf("%s/%s", tuf.GittufControllerPrefix, controllerDirectory),
+		)
+		controllerPropagations = append(controllerPropagations, controllerPropagation{repository: upstreamRepository, directive: directive})
+
 		upstreamControllerRepositories := upstreamRootMetadata.GetControllerRepositories()
 		upstreamControllerRepositories = append(upstreamControllerRepositories, controllerRepositories...)
 		controllerRepositories = upstreamControllerRepositories
+	}
+
+	for _, controller := range controllerPropagations {
+		slog.Debug("Propagating controller metadata", "repositoryLocation", controller.directive.GetUpstreamRepository())
+		// Reuse the clone whose controller status was checked above
+		if err := propagation.PropagateChangesFromUpstreamRepository(r.r, controller.repository, []tuf.PropagationDirective{controller.directive}, sign); err != nil {
+			return err
+		}
 	}
 
 	for upstreamRepositoryURL, directives := range upstreamRepositoryDirectivesMapping {
@@ -953,6 +989,10 @@ func (r *Repository) PropagateChangesFromUpstreamRepositories(ctx context.Contex
 			// TODO: atomic? abort?
 			return err
 		}
+	}
+
+	if len(rejectedControllers) != 0 {
+		return fmt.Errorf("%w: %s", ErrControllerNotEnabled, strings.Join(rejectedControllers, ", "))
 	}
 
 	return nil

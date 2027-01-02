@@ -5,6 +5,7 @@ package policy
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -698,19 +699,18 @@ func (s *State) Verify(ctx context.Context) error {
 	// Check controller root metadata
 	if len(s.ControllerMetadata) != 0 {
 		controllerRepositories := rootMetadata.GetControllerRepositories()
-		for _, controllerRepositoryDetail := range controllerRepositories {
+		seenControllerLocations := set.NewSet[string]()
+		for len(controllerRepositories) != 0 {
+			controllerRepositoryDetail := controllerRepositories[0]
+			controllerRepositories = controllerRepositories[1:]
+
+			// Two controllers can share the same controller, verify it only once
+			if seenControllerLocations.Has(controllerRepositoryDetail.GetLocation()) {
+				continue
+			}
+			seenControllerLocations.Add(controllerRepositoryDetail.GetLocation())
+
 			controllerName := controllerRepositoryDetail.GetName()
-
-			tmpDir, err := os.MkdirTemp("", fmt.Sprintf("gittuf-controller-%s-", controllerName))
-			if err != nil {
-				return fmt.Errorf("unable to clone controller repository: %w", err)
-			}
-			defer os.RemoveAll(tmpDir) //nolint:errcheck
-
-			controllerRepository, err := gitinterface.CloneAndFetchRepository(controllerRepositoryDetail.GetLocation(), tmpDir, "", []string{PolicyRef, rsl.Ref}, true)
-			if err != nil {
-				return fmt.Errorf("unable to clone controller repository: %w", err)
-			}
 
 			// We need to LoadState() the state from which the root is derived
 			// For that, we need to know when it was propagated into this repository
@@ -726,10 +726,30 @@ func (s *State) Verify(ctx context.Context) error {
 				// find propagation entry in local repo
 				propagationEntry, _, err := rsl.GetLatestReferenceUpdaterEntry(s.repository, rsl.BeforeEntryID(s.loadedEntry.GetID()), rsl.IsPropagationEntryForRepository(controllerRepositoryDetail.GetLocation()), rsl.ForReference(PolicyRef))
 				if err != nil {
+					encodedLocation := base64.URLEncoding.EncodeToString([]byte(controllerRepositoryDetail.GetLocation()))
+					_, hasMetadata := s.ControllerMetadata[fmt.Sprintf("%s-%s", controllerName, encodedLocation)]
+					if errors.Is(err, rsl.ErrRSLEntryNotFound) && !hasMetadata {
+						// The controller is declared but has never been
+						// propagated, so there is nothing to verify yet
+						slog.Debug("Controller has not been propagated yet, skipping verification...", "controllerRepositoryName", controllerName)
+						continue
+					}
+
 					return fmt.Errorf("%w, unable to verify controller repository: %w", ErrControllerMetadataNotVerified, err)
 				}
 				// We know propagationEntry is of this type because of the rsl.IsPropagationEntryForReference opt
 				upstreamEntryID = propagationEntry.(*rsl.PropagationEntry).UpstreamEntryID
+			}
+
+			tmpDir, err := os.MkdirTemp("", fmt.Sprintf("gittuf-controller-%s-", controllerName))
+			if err != nil {
+				return fmt.Errorf("unable to clone controller repository: %w", err)
+			}
+			defer os.RemoveAll(tmpDir) //nolint:errcheck
+
+			controllerRepository, err := gitinterface.CloneAndFetchRepository(controllerRepositoryDetail.GetLocation(), tmpDir, "", []string{PolicyRef, rsl.Ref}, true)
+			if err != nil {
+				return fmt.Errorf("unable to clone controller repository: %w", err)
 			}
 
 			upstreamEntry, err := rsl.GetEntry(controllerRepository, upstreamEntryID)
@@ -738,11 +758,20 @@ func (s *State) Verify(ctx context.Context) error {
 			}
 
 			// LoadState does full verification up until the requested entry
-			if _, err := LoadState(ctx, controllerRepository, upstreamEntry.(rsl.ReferenceUpdaterEntry), policyopts.WithInitialRootPrincipals(controllerRepositoryDetail.GetInitialRootPrincipals())); err != nil {
+			controllerState, err := LoadState(ctx, controllerRepository, upstreamEntry.(rsl.ReferenceUpdaterEntry), policyopts.WithInitialRootPrincipals(controllerRepositoryDetail.GetInitialRootPrincipals()))
+			if err != nil {
 				return fmt.Errorf("%w, unable to verify root of trust for controller '%s': %w", ErrControllerMetadataNotVerified, controllerName, err)
 			}
 
 			// TODO: verify git tree ID in upstream matches propagated
+
+			// Verify this controller's own controllers too, as their metadata is
+			// also propagated into this repository
+			controllerRootMetadata, err := controllerState.GetRootMetadata(false)
+			if err != nil {
+				return err
+			}
+			controllerRepositories = append(controllerRepositories, controllerRootMetadata.GetControllerRepositories()...)
 		}
 	}
 

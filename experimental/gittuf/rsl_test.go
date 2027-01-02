@@ -2289,6 +2289,10 @@ func TestPropagateChangesFromUpstreamRepositories(t *testing.T) {
 		downstreamRepo := createTestRepositoryWithRoot(t, downstreamRepoLocation)
 
 		signer := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
+		require.NoError(t, controllerRepo.EnableController(testCtx, signer, false))
+		require.NoError(t, controllerRepo.StagePolicy(testCtx, "", true, false))
+		require.NoError(t, controllerRepo.ApplyPolicy(testCtx, "", true, false))
+
 		initialRootPrincipals := []tuf.Principal{tufv01.NewKeyFromSSLibKey(signer.MetadataKey())}
 		err := downstreamRepo.AddControllerRepository(testCtx, signer, "controller", controllerRepoLocation, initialRootPrincipals, false)
 		if err != nil {
@@ -2361,6 +2365,11 @@ func TestPropagateChangesFromUpstreamRepositories(t *testing.T) {
 		directControllerRepo := createTestRepositoryWithRoot(t, directControllerRepoLocation)
 
 		signer := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
+		require.NoError(t, leafControllerRepo.EnableController(testCtx, signer, false))
+		require.NoError(t, leafControllerRepo.StagePolicy(testCtx, "", true, false))
+		require.NoError(t, leafControllerRepo.ApplyPolicy(testCtx, "", true, false))
+		require.NoError(t, directControllerRepo.EnableController(testCtx, signer, false))
+
 		initialRootPrincipals := []tuf.Principal{tufv01.NewKeyFromSSLibKey(signer.MetadataKey())}
 		err := directControllerRepo.AddControllerRepository(testCtx, signer, "leaf-controller", leafControllerRepoLocation, initialRootPrincipals, false)
 		if err != nil {
@@ -2462,6 +2471,167 @@ func TestPropagateChangesFromUpstreamRepositories(t *testing.T) {
 			t.Fatal(err)
 		}
 		assert.Equal(t, leafControllerMetadataTreeID, propagatedLeafControllerTreeID)
+	})
+}
+
+func TestPropagateChangesFromDisabledController(t *testing.T) {
+	t.Setenv(dev.DevModeKey, "1")
+
+	rootSigner := setupSSHKeysForSigning(t, rootKeyBytes, rootPubKeyBytes)
+	targetsSigner := setupSSHKeysForSigning(t, targetsKeyBytes, targetsPubKeyBytes)
+	rootPrincipals := []tuf.Principal{tufv01.NewKeyFromSSLibKey(rootSigner.MetadataKey())}
+	targetsPrincipals := []tuf.Principal{tufv01.NewKeyFromSSLibKey(targetsSigner.MetadataKey())}
+
+	stageAndApply := func(t *testing.T, repo *Repository) {
+		t.Helper()
+		require.NoError(t, repo.StagePolicy(testCtx, "", true, false))
+		require.NoError(t, repo.ApplyPolicy(testCtx, "", true, false))
+	}
+
+	// getControllerRoot returns the controller's root metadata that was
+	// propagated into the repository
+	getControllerRoot := func(t *testing.T, repo *Repository, name, location string) tuf.RootMetadata {
+		t.Helper()
+		state, err := policy.LoadCurrentState(testCtx, repo.r, policy.PolicyRef)
+		require.NoError(t, err)
+		rootMetadata, err := state.GetControllerRootMetadata(fmt.Sprintf("%s-%s", name, base64.URLEncoding.EncodeToString([]byte(location))))
+		require.NoError(t, err)
+		return rootMetadata
+	}
+
+	t.Run("repository was never enabled as a controller", func(t *testing.T) {
+		upstreamLocation := t.TempDir()
+		createTestRepositoryWithRoot(t, upstreamLocation)
+
+		networkRepo := createTestRepositoryWithRoot(t, "")
+		require.NoError(t, networkRepo.AddControllerRepository(testCtx, rootSigner, "controller", upstreamLocation, rootPrincipals, false))
+		stageAndApply(t, networkRepo)
+
+		err := networkRepo.PropagateChangesFromUpstreamRepositories(testCtx, false)
+		assert.ErrorIs(t, err, ErrControllerNotEnabled)
+
+		state, err := policy.LoadCurrentState(testCtx, networkRepo.r, policy.PolicyRef)
+		require.NoError(t, err)
+		assert.Empty(t, state.ControllerMetadata)
+
+		// Sync must continue even though the repository is not a controller
+		remoteLocation := t.TempDir()
+		gitinterface.CreateTestGitRepository(t, remoteLocation, true)
+		require.NoError(t, networkRepo.r.CreateRemote("origin", remoteLocation))
+		require.NoError(t, networkRepo.r.Push("origin", []string{rsl.Ref, policy.PolicyRef, policy.PolicyStagingRef}))
+		_, err = networkRepo.Sync(testCtx, "origin", false, false)
+		assert.NoError(t, err)
+	})
+
+	t.Run("controller is disabled and enabled again", func(t *testing.T) {
+		controllerLocation := t.TempDir()
+		controllerRepo := createTestRepositoryWithRoot(t, controllerLocation)
+		require.NoError(t, controllerRepo.EnableController(testCtx, rootSigner, false))
+		require.NoError(t, controllerRepo.AddGlobalRuleThreshold(testCtx, rootSigner, "require-approvals", []string{"git:refs/heads/main"}, 2, false))
+		stageAndApply(t, controllerRepo)
+
+		networkRepo := createTestRepositoryWithRoot(t, "")
+		require.NoError(t, networkRepo.AddControllerRepository(testCtx, rootSigner, "controller", controllerLocation, rootPrincipals, false))
+		stageAndApply(t, networkRepo)
+		require.NoError(t, networkRepo.PropagateChangesFromUpstreamRepositories(testCtx, false))
+
+		// Disable the controller and remove its rule
+		require.NoError(t, controllerRepo.DisableController(testCtx, rootSigner, false))
+		require.NoError(t, controllerRepo.RemoveGlobalRule(testCtx, rootSigner, "require-approvals", false))
+		stageAndApply(t, controllerRepo)
+
+		rslTip, err := networkRepo.r.GetReference(rsl.Ref)
+		require.NoError(t, err)
+		require.NoError(t, networkRepo.PropagateChangesFromUpstreamRepositories(testCtx, false))
+
+		// Nothing was propagated and the old rule is kept
+		newRSLTip, err := networkRepo.r.GetReference(rsl.Ref)
+		require.NoError(t, err)
+		assert.Equal(t, rslTip, newRSLTip)
+		controllerRoot := getControllerRoot(t, networkRepo, "controller", controllerLocation)
+		assert.True(t, controllerRoot.IsController())
+		assert.Len(t, controllerRoot.GetGlobalRules(), 1)
+
+		// Enable the controller again, updates must resume
+		require.NoError(t, controllerRepo.EnableController(testCtx, rootSigner, false))
+		stageAndApply(t, controllerRepo)
+		require.NoError(t, networkRepo.PropagateChangesFromUpstreamRepositories(testCtx, false))
+		controllerRoot = getControllerRoot(t, networkRepo, "controller", controllerLocation)
+		assert.True(t, controllerRoot.IsController())
+		assert.Empty(t, controllerRoot.GetGlobalRules())
+	})
+
+	t.Run("controller that is not enabled does not affect other controllers", func(t *testing.T) {
+		controllerLocation := t.TempDir()
+		controllerRepo := createTestRepositoryWithRoot(t, controllerLocation)
+		require.NoError(t, controllerRepo.EnableController(testCtx, rootSigner, false))
+		stageAndApply(t, controllerRepo)
+
+		// Two controllers cannot have the same root keys
+		otherLocation := t.TempDir()
+		otherRepo := &Repository{r: newStorer(gitinterface.CreateTestGitRepository(t, otherLocation, false))}
+		require.NoError(t, otherRepo.InitializeRoot(testCtx, targetsSigner, false))
+		stageAndApply(t, otherRepo)
+
+		networkRepo := createTestRepositoryWithRoot(t, "")
+		require.NoError(t, networkRepo.AddControllerRepository(testCtx, rootSigner, "other", otherLocation, targetsPrincipals, false))
+		require.NoError(t, networkRepo.AddControllerRepository(testCtx, rootSigner, "controller", controllerLocation, rootPrincipals, false))
+		stageAndApply(t, networkRepo)
+
+		// Propagate twice to check that the policy can still be loaded after
+		// the first time
+		for range 2 {
+			err := networkRepo.PropagateChangesFromUpstreamRepositories(testCtx, false)
+			assert.ErrorIs(t, err, ErrControllerNotEnabled)
+
+			state, err := policy.LoadCurrentState(testCtx, networkRepo.r, policy.PolicyRef)
+			require.NoError(t, err)
+			assert.Len(t, state.ControllerMetadata, 1)
+		}
+	})
+
+	t.Run("transitive controller is updated only through an enabled controller", func(t *testing.T) {
+		// The network repository follows controllers B and C, and both follow D
+		dLocation := t.TempDir()
+		dRepo := createTestRepositoryWithRoot(t, dLocation)
+		require.NoError(t, dRepo.EnableController(testCtx, rootSigner, false))
+		stageAndApply(t, dRepo)
+
+		bLocation := t.TempDir()
+		bRepo := createTestRepositoryWithRoot(t, bLocation)
+		require.NoError(t, bRepo.EnableController(testCtx, rootSigner, false))
+		require.NoError(t, bRepo.AddControllerRepository(testCtx, rootSigner, "d", dLocation, rootPrincipals, false))
+		stageAndApply(t, bRepo)
+
+		cLocation := t.TempDir()
+		cRepo := &Repository{r: newStorer(gitinterface.CreateTestGitRepository(t, cLocation, false))}
+		require.NoError(t, cRepo.InitializeRoot(testCtx, targetsSigner, false))
+		require.NoError(t, cRepo.EnableController(testCtx, targetsSigner, false))
+		require.NoError(t, cRepo.AddControllerRepository(testCtx, targetsSigner, "d", dLocation, rootPrincipals, false))
+		stageAndApply(t, cRepo)
+
+		networkRepo := createTestRepositoryWithRoot(t, "")
+		require.NoError(t, networkRepo.AddControllerRepository(testCtx, rootSigner, "b", bLocation, rootPrincipals, false))
+		require.NoError(t, networkRepo.AddControllerRepository(testCtx, rootSigner, "c", cLocation, targetsPrincipals, false))
+		stageAndApply(t, networkRepo)
+		require.NoError(t, networkRepo.PropagateChangesFromUpstreamRepositories(testCtx, false))
+
+		// Disable B: D is still updated through C
+		require.NoError(t, bRepo.DisableController(testCtx, rootSigner, false))
+		stageAndApply(t, bRepo)
+		require.NoError(t, dRepo.AddGlobalRuleThreshold(testCtx, rootSigner, "rule-1", []string{"git:refs/heads/main"}, 2, false))
+		stageAndApply(t, dRepo)
+		require.NoError(t, networkRepo.PropagateChangesFromUpstreamRepositories(testCtx, false))
+		assert.True(t, getControllerRoot(t, networkRepo, "b", bLocation).IsController())
+		assert.Len(t, getControllerRoot(t, networkRepo, "d", dLocation).GetGlobalRules(), 1)
+
+		// Disable C too: D is no longer updated, but its old rule is kept
+		require.NoError(t, cRepo.DisableController(testCtx, targetsSigner, false))
+		stageAndApply(t, cRepo)
+		require.NoError(t, dRepo.AddGlobalRuleThreshold(testCtx, rootSigner, "rule-2", []string{"git:refs/heads/dev"}, 2, false))
+		stageAndApply(t, dRepo)
+		require.NoError(t, networkRepo.PropagateChangesFromUpstreamRepositories(testCtx, false))
+		assert.Len(t, getControllerRoot(t, networkRepo, "d", dLocation).GetGlobalRules(), 1)
 	})
 }
 
