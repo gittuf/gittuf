@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Install gittuf
-        uses: gittuf/gittuf-installer@f3f980c73becd7402e78cb18a7ae31b7d9895817
+        uses: gittuf/gittuf-installer@107b1a6fd5bdfb28621f9f461cd8faa29baf2941
       - name: Checkout and verify repository
         run: |
           sleep 10s
