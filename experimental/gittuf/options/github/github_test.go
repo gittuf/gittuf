@@ -26,12 +26,38 @@ func TestDefaultOptions(t *testing.T) {
 }
 
 func TestWithGitHubBaseURL(t *testing.T) {
-	options := &Options{}
+	tests := []struct {
+		name     string
+		baseURL  string
+		expected string
+	}{
+		{
+			name:     "no trailing slash",
+			baseURL:  "https://github.com",
+			expected: "https://github.com",
+		},
+		{
+			name:     "trailing slash is trimmed",
+			baseURL:  "https://github.com/",
+			expected: "https://github.com",
+		},
+		{
+			name:     "enterprise trailing slash is trimmed",
+			baseURL:  "https://github.example.com/",
+			expected: "https://github.example.com",
+		},
+	}
 
-	option := WithGitHubBaseURL("example.com")
-	option(options)
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			options := &Options{}
 
-	assert.Equal(t, "example.com", options.GitHubBaseURL)
+			option := WithGitHubBaseURL(test.baseURL)
+			option(options)
+
+			assert.Equal(t, test.expected, options.GitHubBaseURL)
+		})
+	}
 }
 
 func TestWithRSLEntry(t *testing.T) {
