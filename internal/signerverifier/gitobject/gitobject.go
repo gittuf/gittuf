@@ -80,10 +80,8 @@ func Verify(ctx context.Context, key *signerverifier.SSLibKey, payload, signatur
 		if err != nil {
 			return errors.Join(ErrIncorrectVerificationKey, err)
 		}
-		// TODO: normalize error joining across branches. The gpg branch
-		// discards the underlying error, unlike the ssh and sigstore ones.
 		if err := verifier.Verify(ctx, payload, signature); err != nil {
-			return ErrIncorrectVerificationKey
+			return errors.Join(ErrIncorrectVerificationKey, err)
 		}
 
 		return nil
@@ -205,7 +203,7 @@ func verifyGitsignSignature(ctx context.Context, key *signerverifier.SSLibKey, d
 
 	verifiedCert, err := verifier.Verify(ctx, data, signature, true)
 	if err != nil {
-		return ErrIncorrectVerificationKey
+		return errors.Join(ErrIncorrectVerificationKey, err)
 	}
 
 	slog.Debug("Using Rekor instance", "rekorURL", rekorURL)
