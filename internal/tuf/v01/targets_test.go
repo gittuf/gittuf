@@ -300,6 +300,55 @@ func TestAddRuleAndGetRules(t *testing.T) {
 
 		assert.Nil(t, targetsMetadata.GetRules())
 	})
+
+	t.Run("nil delegations returns principal not found", func(t *testing.T) {
+		targetsMetadata := &TargetsMetadata{}
+
+		err := targetsMetadata.AddRule("rule", []string{key1.KeyID}, []string{"test/"}, 1)
+		assert.ErrorIs(t, err, tuf.ErrPrincipalNotFound)
+	})
+
+	t.Run("nil or empty roles slice", func(t *testing.T) {
+		for _, roles := range [][]*Delegation{nil, {}} {
+			targetsMetadata := &TargetsMetadata{
+				Delegations: &Delegations{
+					Keys:  map[string]*Key{key1.KeyID: key1},
+					Roles: roles,
+				},
+			}
+
+			err := targetsMetadata.AddRule("first-rule", []string{key1.KeyID}, []string{"first/"}, 1)
+			assert.Nil(t, err)
+
+			rules := targetsMetadata.GetRules()
+			assert.Len(t, rules, 2)
+			assert.Equal(t, "first-rule", rules[0].ID())
+			assert.Equal(t, tuf.AllowRuleName, rules[1].ID())
+		}
+	})
+
+	t.Run("roles without trailing allow rule preserves existing rules", func(t *testing.T) {
+		existing := &Delegation{
+			Name:  "existing-rule",
+			Paths: []string{"existing/"},
+			Role:  Role{KeyIDs: set.NewSetFromItems(key1.KeyID), Threshold: 1},
+		}
+		targetsMetadata := &TargetsMetadata{
+			Delegations: &Delegations{
+				Keys:  map[string]*Key{key1.KeyID: key1},
+				Roles: []*Delegation{existing},
+			},
+		}
+
+		err := targetsMetadata.AddRule("second-rule", []string{key1.KeyID}, []string{"second/"}, 1)
+		assert.Nil(t, err)
+
+		rules := targetsMetadata.GetRules()
+		assert.Len(t, rules, 3)
+		assert.Equal(t, "existing-rule", rules[0].ID())
+		assert.Equal(t, "second-rule", rules[1].ID())
+		assert.Equal(t, tuf.AllowRuleName, rules[2].ID())
+	})
 }
 
 func TestUpdateDelegation(t *testing.T) {

@@ -70,6 +70,13 @@ func (t *TargetsMetadata) AddRule(ruleName string, authorizedPrincipalIDs, ruleP
 		return tuf.ErrCannotManipulateRulesWithGittufPrefix
 	}
 
+	if t.Delegations == nil {
+		if len(authorizedPrincipalIDs) > 0 {
+			return tuf.ErrPrincipalNotFound
+		}
+		t.Delegations = &Delegations{}
+	}
+
 	for _, principalID := range authorizedPrincipalIDs {
 		if _, has := t.Delegations.Keys[principalID]; !has {
 			return tuf.ErrPrincipalNotFound
@@ -88,8 +95,8 @@ func (t *TargetsMetadata) AddRule(ruleName string, authorizedPrincipalIDs, ruleP
 	}
 
 	allDelegations := t.Delegations.Roles
-	if allDelegations == nil {
-		allDelegations = []*Delegation{}
+	if len(allDelegations) > 0 && allDelegations[len(allDelegations)-1].Name == tuf.AllowRuleName {
+		allDelegations = allDelegations[:len(allDelegations)-1]
 	}
 
 	newDelegation := &Delegation{
@@ -101,7 +108,7 @@ func (t *TargetsMetadata) AddRule(ruleName string, authorizedPrincipalIDs, ruleP
 			Threshold: threshold,
 		},
 	}
-	allDelegations = append(allDelegations[:len(allDelegations)-1], newDelegation, AllowRule())
+	allDelegations = append(allDelegations, newDelegation, AllowRule())
 	t.Delegations.Roles = allDelegations
 	return nil
 }
