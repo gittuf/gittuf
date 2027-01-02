@@ -6,6 +6,7 @@ package ssh
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	artifacts "github.com/gittuf/gittuf/internal/testartifacts"
 	"github.com/secure-systems-lab/go-securesystemslib/signerverifier"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // Basic smoke test for ssh package for all supported keys
@@ -49,7 +51,12 @@ func TestSSH(t *testing.T) {
 	// Write script to mock password prompt
 
 	scriptPath := filepath.Join(tmpDir, "askpass.sh")
-	if err := os.WriteFile(scriptPath, artifacts.AskpassScript, 0o500); err != nil { //nolint:gosec
+	script := artifacts.AskpassScript
+	if runtime.GOOS == "windows" {
+		scriptPath = filepath.Join(tmpDir, "askpass.cmd")
+		script = []byte("@echo off\r\necho hunter2\r\n")
+	}
+	if err := os.WriteFile(scriptPath, script, 0o500); err != nil { //nolint:gosec
 		t.Fatal(err)
 	}
 
@@ -68,9 +75,6 @@ func TestSSH(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.keyName, func(t *testing.T) {
 			if strings.Contains(test.keyName, "_enc") {
-				if runtime.GOOS == "windows" {
-					t.Skip("TODO: test encrypted keys on windows")
-				}
 				t.Setenv("SSH_ASKPASS", scriptPath)
 				t.Setenv("SSH_ASKPASS_REQUIRE", "force")
 			}
@@ -233,5 +237,58 @@ func TestNewVerifierFromKey(t *testing.T) {
 		_, err := NewVerifierFromKey(sslibKey)
 
 		assert.ErrorContains(t, err, "failed to parse ssh public key material")
+	})
+}
+
+func TestSignerPassesStdinToSSHKeygen(t *testing.T) {
+	tmpDir := t.TempDir()
+	keyPath := filepath.Join(tmpDir, "key")
+	err := os.WriteFile(keyPath, artifacts.SSHED25519Private, 0o600)
+	require.Nil(t, err)
+
+	signer, err := NewSignerFromFile(keyPath)
+	require.Nil(t, err)
+
+	sshKeygenPath, err := exec.LookPath("ssh-keygen")
+	require.Nil(t, err)
+
+	recordPath := filepath.Join(tmpDir, "record")
+	scriptName := "ssh-keygen"
+	script := "#!/bin/sh\ncat > '" + recordPath + "'\nexec '" + sshKeygenPath + "' \"$@\"\n"
+	if runtime.GOOS == "windows" {
+		scriptName = "ssh-keygen.cmd"
+		script = "@echo off\r\nfindstr \"^\" > \"" + recordPath + "\"\r\n\"" + sshKeygenPath + "\" %*\r\n"
+	}
+
+	err = os.WriteFile(filepath.Join(tmpDir, scriptName), []byte(script), 0o700) //nolint:gosec
+	require.Nil(t, err)
+	t.Setenv("PATH", tmpDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	stdinPath := filepath.Join(tmpDir, "stdin")
+	err = os.WriteFile(stdinPath, []byte("marker\n"), 0o600)
+	require.Nil(t, err)
+
+	stdin, err := os.Open(stdinPath)
+	require.Nil(t, err)
+
+	originalStdin := os.Stdin
+	os.Stdin = stdin
+	t.Cleanup(func() {
+		os.Stdin = originalStdin
+		stdin.Close() //nolint:errcheck
+	})
+
+	t.Run("sign and verify", func(t *testing.T) {
+		data := []byte("DATA")
+
+		signature, err := signer.Sign(context.Background(), data)
+		require.Nil(t, err)
+
+		err = signer.Verify(context.Background(), data, signature)
+		assert.Nil(t, err)
+
+		recorded, err := os.ReadFile(recordPath)
+		assert.Nil(t, err)
+		assert.Equal(t, "marker", strings.TrimSpace(string(recorded)))
 	})
 }

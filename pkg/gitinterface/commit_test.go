@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -900,5 +901,54 @@ func TestEnsureIsCommit(t *testing.T) {
 	t.Run("non-existent object", func(t *testing.T) {
 		err := repo.ensureIsCommit(ZeroHash)
 		assert.ErrorContains(t, err, "unable to inspect if object is commit")
+	})
+}
+
+func TestRepositoryCommitPassesStdinToSigner(t *testing.T) {
+	tmpDir := t.TempDir()
+	repo := CreateTestGitRepository(t, tmpDir, false)
+	treeBuilder := NewTreeBuilder(repo)
+
+	emptyTreeID, err := treeBuilder.WriteTreeFromEntries(nil)
+	require.Nil(t, err)
+
+	toolDir := t.TempDir()
+	recordPath := filepath.Join(toolDir, "record")
+	scriptPath := filepath.Join(toolDir, "signer.sh")
+	script := "#!/bin/sh\ncat > '" + recordPath + "'\nfor last; do :; done\necho signature > \"$last.sig\"\n"
+	if runtime.GOOS == "windows" {
+		scriptPath = filepath.Join(toolDir, "signer.cmd")
+		script = "@echo off\r\nfindstr \"^\" > \"" + recordPath + "\"\r\n" +
+			":loop\r\nif \"%~2\"==\"\" goto done\r\nshift\r\ngoto loop\r\n" +
+			":done\r\necho signature> \"%~1.sig\"\r\n"
+	}
+
+	err = os.WriteFile(scriptPath, []byte(script), 0o700) //nolint:gosec
+	require.Nil(t, err)
+
+	err = repo.SetGitConfig("gpg.ssh.program", scriptPath)
+	require.Nil(t, err)
+
+	stdinPath := filepath.Join(toolDir, "stdin")
+	err = os.WriteFile(stdinPath, []byte("marker\n"), 0o600)
+	require.Nil(t, err)
+
+	stdin, err := os.Open(stdinPath)
+	require.Nil(t, err)
+
+	originalStdin := os.Stdin
+	os.Stdin = stdin
+	t.Cleanup(func() {
+		os.Stdin = originalStdin
+		stdin.Close() //nolint:errcheck
+	})
+
+	t.Run("signed commit", func(t *testing.T) {
+		_, err := repo.Commit(emptyTreeID, "refs/heads/main", "Initial commit\n", true)
+		require.Nil(t, err)
+
+		recorded, err := os.ReadFile(recordPath)
+		assert.Nil(t, err)
+		assert.Equal(t, "marker", strings.TrimSpace(string(recorded)))
 	})
 }
